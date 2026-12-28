@@ -50,7 +50,7 @@ type GraphQLResponse = {
 };
 
 export class GitHubError extends Error {
-  constructor(readonly status: 404 | 502 | 503) {
+  constructor(readonly status: 404 | 429 | 502 | 503) {
     super(`GitHub request failed with status ${status}`);
   }
 }

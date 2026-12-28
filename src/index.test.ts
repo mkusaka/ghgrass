@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
+import type { CalendarEnv } from "./calendar";
+import { serveCalendar } from "./calendar";
 import app from "./index";
-
-// Workers always have a cache; most tests ignore it.
-beforeEach(() => vi.stubGlobal("caches", { default: { put: async () => {}, match: async () => undefined } }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,15 +18,32 @@ const { privateKey } = await crypto.subtle.generateKey(
   ["sign", "verify"],
 );
 const pkcs8 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey))));
-const env = {
+const calendarEnv = {
   GITHUB_APP_CLIENT_ID: "Iv23liTest",
   // A single-line key with "\n" escapes, as in .dev.vars (PEM armor omitted).
   GITHUB_APP_PRIVATE_KEY: pkcs8.replace(/.{64}/g, "$&\\n"),
   RATE_LIMITER: allow,
 };
+// Workers Cache is stood in for by `stored`, if given.
+function bindings(env: CalendarEnv = calendarEnv, stored?: Map<string, Response>) {
+  const purge = vi.fn(async (key: string) => {
+    stored?.delete(`/${key}`);
+    return true;
+  });
+  const fetch = async (request: Request) => {
+    const { pathname } = new URL(request.url);
+    const hit = stored?.get(pathname);
+    if (hit) return hit.clone();
+    const response = await serveCalendar(request, env);
+    if (response.ok) stored?.set(pathname, response.clone());
+    return response;
+  };
+  return { ...env, CALENDARS: { fetch, purge } };
+}
+const env = bindings();
 
 // Answers the App token endpoints with "secret-token" and GraphQL with `graphql()`.
-function stubGitHub(graphql: () => Response = () => Response.json({ data: { user: { contributionsCollection: {
+function stubGitHub(graphql: () => Response | Promise<Response> = () => Response.json({ data: { user: { contributionsCollection: {
   contributionCalendar: { weeks: [{ contributionDays: [
     { date: "2026-11-15", contributionCount: 3, contributionLevel: "FOURTH_QUARTILE" },
   ] }] },
@@ -161,10 +177,7 @@ test("returns 404 for missing users", async () => {
 
 test("returns 429 when the rate limiter refuses", async () => {
   const fetchMock = stubGitHub();
-  const response = await app.request("/api/octocat.svg", {}, {
-    ...env,
-    RATE_LIMITER: { limit: async () => ({ success: false }) },
-  });
+  const response = await app.request("/api/octocat.svg", {}, bindings({ ...calendarEnv, RATE_LIMITER: { limit: async () => ({ success: false }) } }), ctx as never);
   expect(response.status).toBe(429);
   expect(fetchMock).not.toHaveBeenCalled();
 });
@@ -180,10 +193,7 @@ test("hides GitHub failures and the token behind an uncached 503", async () => {
 
 test("hides unexpected errors behind an uncached 500", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const response = await app.request("/api/octocat.svg", {}, {
-    ...env,
-    RATE_LIMITER: { limit: async () => { throw new Error("secret-token"); } },
-  });
+  const response = await app.request("/api/octocat.svg", {}, bindings({ ...calendarEnv, RATE_LIMITER: { limit: async () => { throw new Error("secret-token"); } } }), ctx as never);
   expect(response.status).toBe(500);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.text()).not.toContain("secret-token");
@@ -195,49 +205,48 @@ test("returns an uncached 404 for other paths", async () => {
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
 
-test("streams the SVG uncached when the whole range needs splitting", async () => {
+const day = (contributionCount = 3) =>
+  Response.json({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [{ contributionDays: [
+    { date: "2026-11-15", contributionCount, contributionLevel: "FOURTH_QUARTILE" },
+  ] }] } } } } });
+
+test("streams the SVG uncached while a split range is fetched, then serves it whole", async () => {
   vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   let calls = 0;
-  stubGitHub(() => {
+  const fetchMock = stubGitHub(async () => {
+    const call = ++calls;
+    await new Promise((resolve) => setTimeout(resolve, call));
+    vi.setSystemTime(Date.now() + 2_000);
     // The whole year fails all 3 attempts.
-    if (++calls <= 3) return new Response("", { status: 502 });
-    return Response.json({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [{ contributionDays: [
-      { date: "2026-11-15", contributionCount: 3, contributionLevel: "FOURTH_QUARTILE" },
-    ] }] } } } } });
+    return call <= 3 ? new Response("", { status: 502 }) : day();
   });
-  const put = vi.fn(async (_request: Request, _response: Response) => {});
-  vi.stubGlobal("caches", { default: { put, match: async () => undefined } });
+  const stored = new Map<string, Response>();
+  const env = bindings(calendarEnv, stored);
   const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   const text = await response.text();
   expect(text).toContain('id="d-2026-11-15"');
   expect(text.endsWith("</svg>")).toBe(true);
+  expect(stored.get("/octocat/last-year")!.headers.get("Cache-Control")).toBe(
+    "public, max-age=600, stale-while-revalidate=86400",
+  );
 
-  // The completed copy is stored under a private key, not the request's own.
-  await Promise.all(pending);
-  expect(put).toHaveBeenCalledOnce();
-  const [key, stored] = put.mock.calls[0]!;
-  expect(key.url).toBe("http://localhost/copy/octocat/last-year");
-  expect(stored.headers.get("Cache-Control")).toBe("public, max-age=86400");
-  expect(((await stored.json()) as { days: unknown }).days).toEqual([{ date: "2026-11-15", count: 3, level: 4 }]);
+  const requests = graphqlCalls(fetchMock).length;
+  const dark = await app.request("/api/octocat.svg?theme=dark", {}, env, ctx as never);
+  expect(dark.headers.get("Cache-Control")).toBe("public, max-age=0");
+  expect(await dark.text()).toContain("#56d364");
+  expect(graphqlCalls(fetchMock)).toHaveLength(requests);
 });
-
-// A Cache API stand-in that keeps what is put.
-function stubCache() {
-  const stored = new Map<string, Response>();
-  const put = vi.fn(async (request: Request, response: Response) => void stored.set(request.url, response));
-  vi.stubGlobal("caches", { default: { put, match: async (request: Request) => stored.get(request.url)?.clone() } });
-  return put;
-}
 
 test("fetches a graph once for both themes and image types, but separately per year", async () => {
   vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   const fetchMock = stubGitHub();
-  const put = stubCache();
+  const stored = new Map<string, Response>();
+  const env = bindings(calendarEnv, stored);
   const get = (path: string) => app.request(path, {}, env, ctx as never);
   await get("/api/octocat.svg");
-  expect(put.mock.calls[0]![1].headers.get("Cache-Control")).toBe("public, max-age=600");
+  expect(stored.get("/octocat/last-year")!.headers.get("Cache-Control")).toBe("public, max-age=600");
   const dark = await get("/api/octocat.svg?theme=dark");
   expect(dark.headers.get("Cloudflare-CDN-Cache-Control")).toBe("public, max-age=600, stale-while-revalidate=3600");
   expect(await dark.text()).toContain("#56d364");
@@ -253,29 +262,28 @@ test("fetches a graph once for both themes and image types, but separately per y
   });
 });
 
-test("serves an old copy while refreshing it in the background", async () => {
-  vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
-  const fetchMock = stubGitHub();
-  const put = stubCache();
+test("a hard reload replaces the calendar, then purges the images", async () => {
+  let count = 0;
+  const fetchMock = stubGitHub(() => day(++count));
+  const env = bindings(calendarEnv, new Map());
   await app.request("/api/octocat.svg", {}, env, ctx as never);
-  vi.setSystemTime(new Date("2026-11-15T12:10:01Z"));
-  const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
-  expect(response.status).toBe(200);
-  await Promise.all(pending);
-  expect(put).toHaveBeenCalledTimes(2);
-  expect(graphqlCalls(fetchMock)).toHaveLength(2);
-});
-
-test("a hard reload replaces the copy, then purges the edge", async () => {
-  const fetchMock = stubGitHub();
-  const put = stubCache();
-  await app.request("/api/octocat.svg", {}, env, ctx as never);
-  const PURGE = vi.fn(async () => expect(put).toHaveBeenCalledTimes(2));
-  const response = await app.request("/api/octocat.svg?theme=dark", {}, { ...env, PURGE }, ctx as never);
+  const purge = vi.fn(async () => {
+    expect(graphqlCalls(fetchMock)).toHaveLength(2);
+    return true;
+  });
+  const hard = { ...env, HARD_RELOAD: { purge } };
+  const response = await app.request("/api/octocat.svg", {}, hard, ctx as never);
   expect(response.headers.get("Cache-Tag")).toBe("octocat/last-year");
+  expect(await response.text()).toContain("2 contributions on");
   await Promise.all(pending);
-  expect(PURGE).toHaveBeenCalledExactlyOnceWith("octocat/last-year");
-  expect(graphqlCalls(fetchMock)).toHaveLength(2);
+  expect(purge).toHaveBeenCalledExactlyOnceWith("octocat/last-year");
+
+  // A refused one leaves both caches alone.
+  env.CALENDARS.purge.mockClear();
+  const refused = { ...hard, RATE_LIMITER: { limit: async () => ({ success: false }) } };
+  expect((await app.request("/api/octocat.svg", {}, refused, ctx as never)).status).toBe(429);
+  expect(env.CALENDARS.purge).not.toHaveBeenCalled();
+  expect(purge).toHaveBeenCalledOnce();
 });
 
 test("the page keeps the year in its links and offers both image URLs", async () => {
@@ -286,22 +294,17 @@ test("the page keeps the year in its links and offers both image URLs", async ()
   expect(html).toContain('data-url="http://localhost/api/octocat.png?theme=dark&amp;year=2025"');
 });
 
-test("does not cache a stream that ends abnormally", async () => {
+test("cuts off a stream that fails midway and purges its calendar", async () => {
   vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   let calls = 0;
   stubGitHub(() => {
+    vi.setSystemTime(Date.now() + 2_000);
     // The whole year fails 3 times, one chunk succeeds, the rest fail down to single days.
-    if (++calls === 4) {
-      return Response.json({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [{ contributionDays: [
-        { date: "2026-11-15", contributionCount: 3, contributionLevel: "FOURTH_QUARTILE" },
-      ] }] } } } } });
-    }
-    return new Response("", { status: 502 });
+    return ++calls === 4 ? day() : new Response("", { status: 502 });
   });
-  const put = vi.fn();
-  vi.stubGlobal("caches", { default: { put, match: async () => undefined } });
+  const env = bindings();
   const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
   await expect(response.text()).rejects.toThrow();
   await Promise.all(pending);
-  expect(put).not.toHaveBeenCalled();
+  expect(env.CALENDARS.purge).toHaveBeenCalledExactlyOnceWith("octocat/last-year");
 });

@@ -8,6 +8,7 @@
     // Runs on every request to notice hard reloads; `Cached` behind it is what gets cached.
     "default": { "type": "worker", "cache": { "enabled": false } },
     "Cached": { "type": "worker", "cache": { "enabled": true } },
+    "Calendars": { "type": "worker", "cache": { "enabled": true } },
   },
   "ratelimits": [
     {

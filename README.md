@@ -44,7 +44,7 @@ Error responses are never cached.
 When GitHub fails on the whole year and the graph has to be fetched in pieces, the SVG
 is streamed: cells appear as their chunks arrive, and a trailing `<style>` corrects their
 levels once the year is complete. Such a response is `no-store` and, if a later fetch fails,
-ends without `</svg>`; later requests are served from the stored calendar (see below). Viewers that buffer (`<img>`, READMEs through Camo) show it only when complete. The PNG cannot be drawn incrementally, so it is sent once whole.
+ends without `</svg>`; later requests are served from the cached calendar (see below). Viewers that buffer (`<img>`, READMEs through Camo) show it only when complete. The PNG cannot be drawn incrementally, so it is sent once whole.
 
 ### Example
 
@@ -86,13 +86,15 @@ the link opens the HTML page, where hovering or tapping a day shows its count:
   served stale for up to an hour while revalidating:
   `Cloudflare-CDN-Cache-Control: public, max-age=600, stale-while-revalidate=3600`,
   `Cache-Control: public, max-age=0`.
-- The fetched calendar is also stored (Cache API) per username and year, so both themes, the
-  SVG and the PNG share one fetch. It lasts 10 minutes, or a day if the range had to be split;
-  then it is served while being refreshed in the background once 10 minutes old.
-- A hard reload (`Cache-Control: no-cache`) of the page or an image fetches that graph from
-  GitHub again and purges its cached images. Workers Cache ignores that request header, so an
-  uncached entrypoint (`src/worker.ts`) runs in front of the cached one. Hard reloads count
-  towards the rate limit; beyond it, or when GitHub fails, the cached graph is served.
+- The fetched calendar is cached separately per username and year (the `Calendars` entrypoint in
+  `src/worker.ts`, also behind Workers Cache), so both themes, the SVG and the PNG share one
+  fetch in every data center. It lasts 10 minutes; if the range had to be split, it is then
+  served for up to a day while being refreshed in the background. `X-Generated` on an image is
+  the time its calendar was fetched.
+- A hard reload (`Cache-Control: no-cache`) of the page or an image purges that calendar, fetches
+  it from GitHub again and purges its cached images. Workers Cache ignores that request header, so an
+  uncached entrypoint runs in front of the cached ones. A hard reload counts twice towards the
+  rate limit; beyond it, or when GitHub fails, the cached graph is served.
 - Colors come from `@primer/primitives` 11.10.0.
 
 ## GitHub App

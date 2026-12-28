@@ -16,7 +16,7 @@ test.each([
   fetchApp.mockResolvedValue(new Response("fresh", { status }));
   const cached = { fetch: vi.fn(async (_request: Request) => new Response("cached")), purge: vi.fn() };
   const request = new Request(`http://localhost${path}`, { headers: { "Cache-Control": cacheControl } });
-  const response = await worker.fetch(request, {} as never, { exports: { Cached: cached } } as never);
+  const response = await worker.fetch(request, {} as never, { exports: { Cached: cached, Calendars: {} } } as never);
   expect(await response.text()).toBe(expected);
   // The cached app must not see the header, whatever led there.
   if (expected === "cached") expect(cached.fetch.mock.calls[0]![0].headers.get("Cache-Control")).toBeNull();
