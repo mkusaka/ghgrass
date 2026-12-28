@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { renderSvg, tooltip } from "./render";
+import { createLayout, renderSvg, tooltip } from "./render";
 import type { Day, Level } from "./types";
 
 const DAY_MS = 86_400_000;
@@ -53,7 +53,7 @@ describe("renderSvg", () => {
   test("carries the total of the last year, from the same date a year ago", () => {
     // The last day is 2026-11-15, so days from 2025-11-15 on count.
     const total = year.reduce((sum, day) => sum + day.count, 0);
-    const metadata = `<metadata id="graph-metadata" data-total="${total}"></metadata>`;
+    const metadata = `<metadata id="graph-metadata" data-total="${total}" data-years=""></metadata>`;
     expect(svg).toContain(metadata);
     const longer = [{ date: "2025-11-14", count: 1000, level: 4 as Level }, ...year];
     expect(renderSvg(longer, "light", start)).toContain(metadata);
@@ -86,4 +86,14 @@ describe("renderSvg", () => {
     expect(svg).toContain('fill="#25292e"');
     expect(renderSvg(year, "dark")).toContain('fill="#3d444d"');
   });
+});
+
+test("lays out a calendar year whole, with January over its first, partial week", () => {
+  const layout = createLayout(Date.UTC(2025, 0, 1), 2025);
+  expect(layout.width).toBe(717);
+  expect(layout.texts[0]).toEqual({ x: 31, y: 10, text: "Jan" });
+  expect(layout.texts.filter(({ y }) => y === 10)).toHaveLength(12);
+  expect(layout.position("2025-01-01")).toEqual({ x: 31, y: 16 + 3 * 13 });
+  // A leap year starting on a Saturday needs a 54th week.
+  expect(createLayout(Date.UTC(2028, 0, 1), 2028).width).toBe(730);
 });

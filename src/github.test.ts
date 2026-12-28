@@ -46,7 +46,7 @@ describe("yearRange", () => {
 describe("fetchCalendar", () => {
   test("uses GitHub's levels when the whole range succeeds in one request", async () => {
     const { fetchMock, ranges } = stubGitHub(400);
-    const days = await fetchCalendar("token", "octocat", start, end);
+    const { days } = await fetchCalendar("token", "octocat", start, end);
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(ranges[0]).toEqual(["2025-11-16", "2026-11-15"]);
     expect(days).toHaveLength(365);
@@ -58,7 +58,7 @@ describe("fetchCalendar", () => {
     ["a GraphQL error without data", () => Response.json({ errors: [{ message: "Something went wrong" }] })],
   ])("splits failing ranges on %s and recomputes levels", async (_name, failure) => {
     const { fetchMock, ranges } = stubGitHub(20, failure);
-    const days = await fetchCalendar("token", "octocat", start, end);
+    const { days } = await fetchCalendar("token", "octocat", start, end);
     // The whole year 3 times, 14 four-week chunks (the last one a single day), then the
     // 13 failing chunks as 52 weeks.
     expect(fetchMock).toHaveBeenCalledTimes(3 + 14 + 52);
@@ -87,7 +87,7 @@ describe("fetchCalendar", () => {
         });
       }),
     );
-    const days = await fetchCalendar("token", "octocat", start, end);
+    const { days } = await fetchCalendar("token", "octocat", start, end);
     // The retry of the whole year succeeds, so nothing is split.
     expect(calls).toBe(2);
     expect(days).toEqual([]);
@@ -99,7 +99,7 @@ describe("fetchCalendar", () => {
     const { fetchMock } = stubGitHub(400);
     const ok = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url, init) => (calls++ < 2 ? new Response("", { status: 502 }) : ok(url, init)));
-    const days = await fetchCalendar("token", "octocat", start, end, { onFallback });
+    const { days } = await fetchCalendar("token", "octocat", start, end, { onFallback });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(onFallback).not.toHaveBeenCalled();
     expect(days.every((day) => day.level === 1)).toBe(true);

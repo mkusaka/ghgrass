@@ -23,6 +23,7 @@ const QUERY = `query ($login: String!, $from: DateTime!, $to: DateTime!) {
       contributionCalendar {
         weeks { contributionDays { date contributionCount contributionLevel } }
       }
+      contributionYears
     }
   }
 }`;
@@ -42,6 +43,7 @@ type GraphQLResponse = {
     user: {
       contributionsCollection?: {
         contributionCalendar?: { weeks: { contributionDays: ApiDay[] }[] };
+        contributionYears?: number[];
       } | null;
     } | null;
   } | null;
@@ -119,9 +121,13 @@ export async function installationToken(app: AppCredentials): Promise<string> {
 
 const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** The range GitHub's profile shows: 53 Sunday-based weeks ending today (UTC). */
-export function yearRange(now: Date) {
+/**
+ * The range GitHub's profile shows: 53 Sunday-based weeks ending today (UTC), or the
+ * given calendar year, up to today.
+ */
+export function yearRange(now: Date, year?: number) {
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  if (year !== undefined) return { start: Date.UTC(year, 0, 1), end: Math.min(end, Date.UTC(year, 11, 31)) };
   const start = end - (now.getUTCDay() + 364) * DAY_MS;
   return { start, end };
 }
@@ -160,11 +166,18 @@ async function request(
   const json = (await response.json().catch(() => null)) as GraphQLResponse | null;
   if (json?.errors?.some((error) => error.type === "RATE_LIMITED")) throw new GitHubError(503);
   if (json?.data?.user === null) throw new GitHubError(404);
-  const calendar = json?.data?.user?.contributionsCollection?.contributionCalendar;
+  const collection = json?.data?.user?.contributionsCollection;
+  const calendar = collection?.contributionCalendar;
   // "Something went wrong" errors come back as HTTP 200 without a calendar.
   if (!calendar) throw new SplittableError();
-  return calendar.weeks.flatMap((week) => week.contributionDays);
+  return {
+    days: calendar.weeks.flatMap((week) => week.contributionDays),
+    years: collection?.contributionYears ?? [],
+  };
 }
+
+/** `years` are all years with contributions, newest first, whatever the range of `days`. */
+export type Calendar = { days: Day[]; years: number[] };
 
 export type FetchCalendarOptions = {
   /** Called once, before the first split, when the whole range failed. */
@@ -194,14 +207,16 @@ export async function fetchCalendar(
   start: number,
   end: number,
   { onFallback, onChunk, signal }: FetchCalendarOptions = {},
-): Promise<Day[]> {
+): Promise<Calendar> {
   let requests = 0;
+  let years: number[] = [];
   let fellBack = false;
   const fetchRange = async (from: number, to: number, retries = 0, retry = false): Promise<ApiDay[]> => {
     signal?.throwIfAborted();
     if (++requests > MAX_REQUESTS) throw new GitHubError(503);
     try {
-      const days = await request(token, login, from, to, signal, retry ? RETRY_TIMEOUT_MS : TIMEOUT_MS);
+      const { days, ...rest } = await request(token, login, from, to, signal, retry ? RETRY_TIMEOUT_MS : TIMEOUT_MS);
+      years = rest.years;
       if (fellBack) await onChunk?.(days.map(toDay));
       return days;
     } catch (error) {
@@ -225,7 +240,7 @@ export async function fetchCalendar(
   const days = [...new Map(apiDays.map((day) => [day.date, day])).values()]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map(toDay);
-  return fellBack ? relevel(days) : days;
+  return { days: fellBack ? relevel(days) : days, years };
 }
 
 // Outlier z-score threshold, from https://github.com/akerl/githubstats.

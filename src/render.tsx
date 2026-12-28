@@ -72,12 +72,15 @@ type Cell = { x: number; y: number; level: number };
 export type Layout = ReturnType<typeof createLayout>;
 
 /**
- * Positions of GitHub's graph, shared by SVG and PNG. `start` is the first Sunday
- * (UTC midnight, from yearRange); the graph always spans 53 weeks, so coordinates
- * depend on dates only, never on which days have arrived.
+ * Positions of GitHub's graph, shared by SVG and PNG. `first` is the first day (UTC
+ * midnight, from yearRange): a Sunday followed by 53 weeks, or January 1 of `year`, which
+ * is always drawn whole. So coordinates depend on dates only, never on which days have arrived.
  */
-export function createLayout(start: number) {
-  const weeks = 53;
+export function createLayout(first: number, year?: number) {
+  const weekday = new Date(first).getUTCDay();
+  const start = first - weekday * DAY_MS;
+  // 54 for a leap year starting on a Saturday.
+  const weeks = year === undefined ? 53 : Math.ceil((weekday + (Date.UTC(year + 1, 0, 1) - first) / DAY_MS) / 7);
   const width = GRID_X + weeks * PITCH - 3;
   const legendY = GRID_Y + 7 * PITCH - 3 + LEGEND_GAP;
   const height = legendY + CELL;
@@ -86,7 +89,7 @@ export function createLayout(start: number) {
   // A month label sits over the first week whose Sunday falls in that month,
   // and is skipped when the month spans a single column (as on GitHub), which also
   // keeps a label for the last column from overflowing the image.
-  const monthOf = (week: number) => new Date(start + week * 7 * DAY_MS).getUTCMonth();
+  const monthOf = (week: number) => new Date(Math.max(first, start + week * 7 * DAY_MS)).getUTCMonth();
   for (let week = 0; week < weeks; week++) {
     const month = monthOf(week);
     if (week > 0 && monthOf(week - 1) === month) continue;
@@ -117,8 +120,15 @@ export function lastYearTotal(days: Day[]) {
   return days.reduce((sum, day) => (day.date >= yearAgo ? sum + day.count : sum), 0);
 }
 
-const heading = (total: number) =>
-  `${total.toLocaleString("en-US")} contribution${total === 1 ? "" : "s"} in the last year`;
+const period = (year?: number) => (year === undefined ? "in the last year" : `in ${year}`);
+const heading = (total: number, year?: number) =>
+  `${total.toLocaleString("en-US")} contribution${total === 1 ? "" : "s"} ${period(year)}`;
+
+/** The canonical URL path of a graph (or, without `image`, its page). */
+export function apiPath(username: string, image: "svg" | "png" | undefined, theme: Theme, year?: number) {
+  const query = [theme === "dark" && "theme=dark", year !== undefined && `year=${year}`].filter(Boolean).join("&");
+  return `/api/${username}${image ? `.${image}` : ""}${query && `?${query}`}`;
+}
 
 type CellProps = { x: number; y: number; theme: Theme; level: number; day?: Day };
 
@@ -189,8 +199,8 @@ export function FinalStyles({ levels, theme }: { levels: Map<number, string[]>; 
   return css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : <></>;
 }
 
-export function GraphMetadata({ total }: { total: number }) {
-  return <metadata id="graph-metadata" data-total={total} />;
+export function GraphMetadata({ total, years }: { total: number; years: number[] }) {
+  return <metadata id="graph-metadata" data-total={total} data-years={years.join(",")} />;
 }
 
 export function GraphTooltip({ theme }: { theme: Theme }) {
@@ -221,16 +231,22 @@ export function svgHeader(layout: Layout, theme: Theme) {
 }
 
 /** Everything after the last chunk. */
-export const svgFooter = (total: number, levels: Map<number, string[]>, theme: Theme) =>
-  `</g>\n${<FinalStyles levels={levels} theme={theme} />}${<GraphMetadata total={total} />}${<GraphTooltip theme={theme} />}\n</svg>`;
+export const svgFooter = (total: number, levels: Map<number, string[]>, theme: Theme, years: number[]) =>
+  `</g>\n${<FinalStyles levels={levels} theme={theme} />}${<GraphMetadata total={total} years={years} />}${<GraphTooltip theme={theme} />}\n</svg>`;
 
-/** Renders days (sorted, starting on `start`'s Sunday) as GitHub's contribution graph. */
-export function renderSvg(days: Day[], theme: Theme, start = toMs(days[0]?.date ?? "1970-01-04")) {
-  const layout = createLayout(start);
+/** Renders days (sorted, starting on `start`) as GitHub's contribution graph. */
+export function renderSvg(
+  days: Day[],
+  theme: Theme,
+  start = toMs(days[0]?.date ?? "1970-01-04"),
+  year?: number,
+  years: number[] = [],
+) {
+  const layout = createLayout(start, year);
   return (
     svgHeader(layout, theme) +
     String(<GrassChunk days={days} layout={layout} theme={theme} />) +
-    svgFooter(lastYearTotal(days), new Map(), theme)
+    svgFooter(lastYearTotal(days), new Map(), theme, years)
   );
 }
 
@@ -244,13 +260,40 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
 
 const HTML_SCRIPT = `
 function loaded(graph) {
-  graph.parentNode.scrollLeft = graph.parentNode.scrollWidth;
-  // The SVG carries the total, so the page itself needs no data. It is in a trailing
-  // <metadata>; older SVGs had it on the root.
-  const doc = graph.contentDocument;
-  const total = (doc?.getElementById("graph-metadata") ?? doc?.documentElement)?.getAttribute("data-total");
-  if (total) document.querySelector("h2").textContent =
-    \`\${Number(total).toLocaleString("en-US")} contribution\${total === "1" ? "" : "s"} in the last year\`;
+  const doc = graph.contentDocument, scroller = graph.parentNode;
+  // The current year is drawn whole, so its latest day is not always at the right end.
+  const right = Math.max(0, ...[...(doc?.querySelectorAll("rect[id]") ?? [])].map((cell) => +cell.getAttribute("x") + 10));
+  scroller.scrollLeft = right - scroller.clientWidth;
+  // The SVG carries the total and the years, so the page itself needs no data.
+  const data = doc?.getElementById("graph-metadata")?.dataset;
+  if (!data) return;
+  const h2 = document.querySelector("h2"), nav = document.querySelector("nav");
+  h2.textContent =
+    \`\${Number(data.total).toLocaleString("en-US")} contribution\${data.total === "1" ? "" : "s"} \${h2.dataset.period}\`;
+  const query = new URLSearchParams(location.search);
+  const selected = query.get("year");
+  const links = data.years.split(",").filter(Boolean).map((year) => {
+    const link = document.createElement("a");
+    query.delete("year");
+    query.append("year", year);
+    link.href = "?" + query;
+    link.textContent = year;
+    if (year === selected) link.setAttribute("aria-current", "page");
+    return link;
+  });
+  nav.replaceChildren(nav.firstElementChild, ...links);
+}
+for (const button of document.querySelectorAll("button")) {
+  const label = button.textContent;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(button.dataset.url);
+      button.textContent = "Copied!";
+    } catch {
+      button.textContent = "Copy failed";
+    }
+    setTimeout(() => (button.textContent = label), 1500);
+  });
 }
 // Taps inside the graph stay in its document; hide its tooltip on taps outside it.
 document.addEventListener("pointerdown", () =>
@@ -261,13 +304,16 @@ document.addEventListener("pointerdown", () =>
  * A phone-sized page that scrolls sideways to the latest week, as on GitHub. It embeds
  * the SVG URL rather than the SVG, so the page needs no data and shares the SVG's cache.
  */
-export function renderHtml(username: string, theme: Theme, origin: string) {
-  const themeQuery = theme === "dark" ? "?theme=dark" : "";
-  const svgUrl = `/api/${username}.svg${themeQuery}`;
+export function renderHtml(username: string, theme: Theme, origin: string, year?: number) {
+  const svgUrl = apiPath(username, "svg", theme, year);
+  const pngUrl = apiPath(username, "png", theme, year);
   // A plain link to the other theme's canonical page, so each theme stays cacheable.
-  const toggle = theme === "dark" ? [`/api/${username}`, "☀ Light"] : [`/api/${username}?theme=dark`, "☾ Dark"];
+  const toggle =
+    theme === "dark"
+      ? [apiPath(username, undefined, "light", year), "☀ Light"]
+      : [apiPath(username, undefined, "dark", year), "☾ Dark"];
   const colors = themes[theme];
-  const css = `body{margin:0;padding:16px;background:${colors.page}}header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}h2{margin:0;min-height:24px;font:400 16px/24px ${FONT};color:${colors.heading}}a{font:12px ${FONT};color:${colors.text};text-decoration:none;white-space:nowrap}div{overflow-x:auto}object{display:block}`;
+  const css = `body{margin:0;padding:16px;background:${colors.page}}header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}h2{margin:0;min-height:24px;font:400 16px/24px ${FONT};color:${colors.heading}}a,button{font:12px ${FONT};color:${colors.text};text-decoration:none;white-space:nowrap}main{display:flex;gap:24px;max-width:860px}section{min-width:0}section>div{overflow-x:auto}object{display:block}button{margin:12px 8px 0 0;padding:4px 10px;border:1px solid;border-radius:6px;background:none;cursor:pointer}nav{display:flex;flex-direction:column;flex:1 0 88px}nav a{padding:8px 16px;border-radius:6px}nav a[aria-current]{background:${colors.accent};color:#fff}@media(max-width:860px){main{flex-direction:column;gap:12px}nav{flex:none;flex-direction:row;overflow-x:auto}}`;
   return `<!doctype html>${(
     <html lang="en">
       <meta charset="utf-8" />
@@ -275,19 +321,28 @@ export function renderHtml(username: string, theme: Theme, origin: string) {
       <title>{username}'s contributions</title>
       <link rel="icon" href={FAVICON} />
       <meta property="og:title" content={`${username}'s contributions`} />
-      <meta property="og:description" content={`${username}'s GitHub contribution graph for the last year`} />
+      <meta property="og:description" content={`${username}'s GitHub contribution graph ${year ?? "for the last year"}`} />
       <meta property="og:type" content="website" />
       <meta property="og:site_name" content="ghgrass" />
-      <meta property="og:image" content={`${origin}/api/${username}.png${themeQuery}`} />
+      <meta property="og:image" content={origin + pngUrl} />
       <meta name="twitter:card" content="summary_large_image" />
       <style dangerouslySetInnerHTML={{ __html: css }} />
       <header>
-        <h2></h2>
+        <h2 data-period={period(year)}></h2>
         <a href={toggle[0]}>{toggle[1]}</a>
       </header>
-      <div>
-        <object type="image/svg+xml" data={svgUrl} onload="loaded(this)">{username}'s contribution graph</object>
-      </div>
+      <main>
+        <section>
+          <div>
+            <object type="image/svg+xml" data={svgUrl} onload="loaded(this)">{username}'s contribution graph</object>
+          </div>
+          <button type="button" data-url={origin + svgUrl}>Copy SVG URL</button>
+          <button type="button" data-url={origin + pngUrl}>Copy PNG URL</button>
+        </section>
+        <nav aria-label="Year">
+          <a href={apiPath(username, undefined, theme)} aria-current={year === undefined ? "page" : undefined}>Last year</a>
+        </nav>
+      </main>
       <script dangerouslySetInnerHTML={{ __html: HTML_SCRIPT }} />
     </html>
   )}`;
@@ -334,12 +389,12 @@ const alphaOf = (data: string) => {
 const TEXT_SHADES = 16;
 
 /**
- * Renders the HTML page's heading and graph for days (sorted, starting on a Sunday) as a PNG.
+ * Renders the HTML page's heading and graph for days (sorted, starting on `start`) as a PNG.
  * It is indexed color (1 byte per pixel) to keep compression, most of the CPU time, small.
  */
-export async function renderPng(days: Day[], theme: Theme) {
+export async function renderPng(days: Day[], theme: Theme, start: number, year?: number) {
   const colors = themes[theme];
-  const graph = createLayout(toMs(days[0]?.date ?? "1970-01-04"));
+  const graph = createLayout(start, year);
   const total = lastYearTotal(days);
   const scale = (n: number) => Math.round(n * PNG_SCALE);
   const left = PNG_PADDING;
@@ -378,7 +433,7 @@ export async function renderPng(days: Day[], theme: Theme) {
       pen += glyph.advance;
     }
   };
-  text({ x: left, y: PNG_PADDING + HEADING_BASELINE, text: heading(total) }, 16, 0);
+  text({ x: left, y: PNG_PADDING + HEADING_BASELINE, text: heading(total, year) }, 16, 0);
   for (const label of graph.texts) text({ ...label, x: left + label.x, y: top + label.y }, 12, 1);
 
   // One row of a cell, inside its rounded corners, per y.

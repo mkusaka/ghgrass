@@ -16,7 +16,7 @@ const final = year.map((day) => ({ ...day, level: (day.count % 5) as Level }));
 const read = async (stream: ReadableStream<Uint8Array>) => new Response(stream).text();
 
 test("returns the finished SVG without streaming when no fallback happens", async () => {
-  const svg = await progressiveSvg(async () => final, start, "light");
+  const svg = await progressiveSvg(async () => ({ days: final, years: [] }), start, "light");
   expect(svg).toBe(renderSvg(final, "light", start));
 });
 
@@ -27,7 +27,7 @@ test("streams chunks out of order, then corrects levels to match renderSvg", asy
       // Chunks arrive in reverse, with one overlapping day.
       await onChunk?.(year.slice(200));
       await onChunk?.(year.slice(0, 201));
-      return final;
+      return { days: final, years: [] };
     },
     start,
     "light",
@@ -74,7 +74,7 @@ test("draws early chunks with levels from the data so far and recolors them as m
       await onFallback?.();
       await onChunk?.(low);
       await onChunk?.(high);
-      return relevel([...low, ...high]);
+      return { days: relevel([...low, ...high]), years: [] };
     },
     start,
     "light",

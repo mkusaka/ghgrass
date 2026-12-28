@@ -15,18 +15,20 @@ that looks like the one on their GitHub profile, for embedding in READMEs.
 | Parameter | Values          | Default |
 | --------- | --------------- | ------- |
 | `theme`   | `light`, `dark` | `light` |
+| `year`    | e.g. `2025`     | the last year |
 
 Opening the SVG directly shows per-day tooltips; images embedded in a README are static.
-`/api/<username>` (same `theme` parameter) serves a page sized for phones that
+`/api/<username>` (same parameters) serves a page sized for phones that
 embeds the SVG under a "N contributions in the last year" heading and scrolls sideways
-to the latest week, like the graph on GitHub. A link at the top right switches the theme.
+to the latest week, like the graph on GitHub. A link at the top right switches the theme,
+the years with contributions are listed as on GitHub, and buttons copy the SVG and PNG URLs.
 It shares the SVG's cache and never calls GitHub itself.
 `/api/<username>.png` renders the page (heading and graph) as a PNG, used as its `og:image`
 for link previews (Slack, X, ...), which can't show SVG. `scripts/glyphs.py` regenerates
 its prerendered text glyphs in `src/glyphs.ts`.
 
-URLs are normalized for caching: an uppercase username, `theme=light` or unknown
-query parameters get a `301` redirect to the canonical URL.
+URLs are normalized for caching: an uppercase username, `theme=light`, unknown query
+parameters or `year` before `theme` get a `301` redirect to the canonical URL.
 
 | Status    | Meaning                                       |
 | --------- | --------------------------------------------- |
@@ -42,7 +44,7 @@ Error responses are never cached.
 When GitHub fails on the whole year and the graph has to be fetched in pieces, the SVG
 is streamed: cells appear as their chunks arrive, and a trailing `<style>` corrects their
 levels once the year is complete. Such a response is `no-store` and, if a later fetch fails,
-ends without `</svg>`; once it completes, the finished SVG is kept as a copy that later requests are served from (and refreshed from in the background once 10 minutes old). Viewers that buffer (`<img>`, READMEs through Camo) show it only when complete. The PNG cannot be drawn incrementally, so it is sent once whole; when it needed split requests it is kept as a copy in the same way.
+ends without `</svg>`; later requests are served from the stored calendar (see below). Viewers that buffer (`<img>`, READMEs through Camo) show it only when complete. The PNG cannot be drawn incrementally, so it is sent once whole.
 
 ### Example
 
@@ -84,6 +86,13 @@ the link opens the HTML page, where hovering or tapping a day shows its count:
   served stale for up to an hour while revalidating:
   `Cloudflare-CDN-Cache-Control: public, max-age=600, stale-while-revalidate=3600`,
   `Cache-Control: public, max-age=0`.
+- The fetched calendar is also stored (Cache API) per username and year, so both themes, the
+  SVG and the PNG share one fetch. It lasts 10 minutes, or a day if the range had to be split;
+  then it is served while being refreshed in the background once 10 minutes old.
+- A hard reload (`Cache-Control: no-cache`) of the page or an image fetches that graph from
+  GitHub again and purges its cached images. Workers Cache ignores that request header, so an
+  uncached entrypoint (`src/worker.ts`) runs in front of the cached one. Hard reloads count
+  towards the rate limit; beyond it, or when GitHub fails, the cached graph is served.
 - Colors come from `@primer/primitives` 11.10.0.
 
 ## GitHub App

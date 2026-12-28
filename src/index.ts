@@ -3,17 +3,19 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import * as v from "valibot";
 
-import type { FetchCalendarOptions } from "./github";
+import type { Calendar, FetchCalendarOptions } from "./github";
 import { fetchCalendar, GitHubError, installationToken, yearRange } from "./github";
-import { renderHtml, renderPng } from "./render";
+import { apiPath, renderHtml, renderPng, renderSvg } from "./render";
 import { progressiveSvg } from "./streaming";
 
-type Bindings = {
+export type Bindings = {
   GITHUB_APP_CLIENT_ID: string;
   // PKCS#8 PEM.
   GITHUB_APP_PRIVATE_KEY: string;
   // Workers Rate Limiting binding.
   RATE_LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  // Set by worker.ts on a hard reload: ignore the stored copy, then drop the edge entries with this tag.
+  PURGE?: (tag: string) => Promise<unknown>;
 };
 type Env = { Bindings: Bindings };
 
@@ -24,7 +26,8 @@ const CACHE_HEADERS = {
 
 // Matches the 600s freshness in CACHE_HEADERS.
 const COPY_MAX_AGE_MS = 600_000;
-// Usernames whose copy is being regenerated in this isolate.
+type Copy = Calendar & { start: number; generated: number };
+// Keys whose copy is being refetched in this isolate.
 const refreshing = new Set<string>();
 
 const params = v.object({
@@ -41,6 +44,15 @@ const params = v.object({
 });
 const query = v.object({
   theme: v.optional(v.picklist(["light", "dark"]), "light"),
+  // Commits can be backdated to before GitHub existed.
+  year: v.optional(
+    v.pipe(
+      v.string(),
+      v.regex(/^(19[7-9]|20\d)\d$/),
+      v.transform(Number),
+      v.check((year) => year <= new Date().getUTCFullYear()),
+    ),
+  ),
 });
 
 function fail(c: Context<Env>, status: 400 | 404 | 429 | 500 | 502 | 503, message: string) {
@@ -57,88 +69,91 @@ const app = new Hono<Env>()
     vValidator("query", query, invalid),
     async (c) => {
       const { username, image } = c.req.valid("param").file;
-      const { theme } = c.req.valid("query");
+      const { theme, year } = c.req.valid("query");
 
       // The edge cache is keyed by URL, so letter case and extra parameters are
       // redirected to one canonical URL instead of being cached separately.
       const url = new URL(c.req.url);
-      const canonical = `/api/${username}${image ? `.${image}` : ""}${theme === "dark" ? "?theme=dark" : ""}`;
+      const canonical = apiPath(username, image, theme, year);
       if (url.pathname + url.search !== canonical) {
         return c.redirect(canonical, 301);
       }
       if (!image) {
-        return c.html(renderHtml(username, theme, url.origin), 200, CACHE_HEADERS);
+        return c.html(renderHtml(username, theme, url.origin, year), 200, CACHE_HEADERS);
       }
 
-      if (!(await c.env.RATE_LIMITER.limit({ key: username })).success) {
-        return fail(c, 429, "Too many requests");
-      }
+      // The calendar is kept under a private key shared by both themes and image types, so
+      // only the first of them calls GitHub. A graph that had to be split is slow to fetch: its
+      // copy lives longer and is served while a new one is fetched in the background.
+      const key = `${username}/${year ?? "last-year"}`;
+      const cache = (caches as unknown as { default: Cache }).default;
+      const copyKey = new Request(`${url.origin}/copy/${key}`);
+      const { start, end } = yearRange(new Date(), year);
+      const load = async ({ onFallback, onChunk }: FetchCalendarOptions = {}) => {
+        let split = false;
+        const token = await installationToken({
+          clientId: c.env.GITHUB_APP_CLIENT_ID,
+          privateKey: c.env.GITHUB_APP_PRIVATE_KEY,
+        });
+        // Without the viewer's abort signal: one that gives up early (Camo does) must not
+        // stop the fetch, or a slow graph would never be stored.
+        const calendar = await fetchCalendar(token, username, start, end, {
+          onFallback: () => {
+            split = true;
+            return onFallback?.();
+          },
+          onChunk,
+        });
+        const copy: Copy = { ...calendar, start, generated: Date.now() };
+        const maxAge = split ? 86_400 : COPY_MAX_AGE_MS / 1000;
+        await cache
+          .put(copyKey, Response.json(copy, { headers: { "Cache-Control": `public, max-age=${maxAge}` } }))
+          .catch(console.error);
+        await c.env.PURGE?.(key).catch(console.error);
+        return calendar;
+      };
 
-      const { start, end } = yearRange(new Date());
-      const credentials = {
-        clientId: c.env.GITHUB_APP_CLIENT_ID,
-        privateKey: c.env.GITHUB_APP_PRIVATE_KEY,
+      const headers = {
+        "Content-Type": image === "png" ? "image/png" : "image/svg+xml; charset=utf-8",
+        "Cache-Tag": key,
       };
       try {
-        const headers = { "Content-Type": image === "png" ? "image/png" : "image/svg+xml; charset=utf-8" };
-        // Set when a PNG load had to split the range (an SVG reports that by streaming).
-        let split = false;
-        // Not tied to the client's connection: a viewer that gives up early (Camo does)
-        // must not stop the fetch, or a slow graph would never be stored.
-        const generate = async (): Promise<string | ArrayBuffer | ReadableStream<Uint8Array>> => {
-          const load = async (options: FetchCalendarOptions) =>
-            fetchCalendar(await installationToken(credentials), username, start, end, options);
-          if (image === "svg") return progressiveSvg(load, start, theme);
-          // A PNG can't be drawn incrementally, so it is only sent once complete.
-          return renderPng(await load({ onFallback: () => void (split = true) }), theme);
-        };
-
-        // Graphs that needed streaming are kept as a finished copy under a private key.
-        // A streamed response is no-store and would evict the edge cache's entry, and the
-        // Cache API has no stale-while-revalidate, so this copy is served as an ordinary
-        // cacheable response (which does get it) and refreshed in the background once old.
-        const cache = (caches as unknown as { default: Cache }).default;
-        const copyKey = new Request(`${url.origin}/copy${canonical}`);
-        const store = (body: string | ArrayBuffer) =>
-          cache.put(
-            copyKey,
-            new Response(body, {
-              headers: { ...headers, "Cache-Control": "public, max-age=86400", "X-Generated": String(Date.now()) },
-            }),
-          );
-        const copy = await cache.match(copyKey);
-        if (copy) {
-          const stale = Date.now() - Number(copy.headers.get("X-Generated")) > COPY_MAX_AGE_MS;
-          if (stale && !refreshing.has(canonical)) {
-            refreshing.add(canonical);
+        const stored = c.env.PURGE ? undefined : await cache.match(copyKey);
+        if (stored) {
+          const copy = (await stored.json()) as Copy;
+          if (Date.now() - copy.generated > COPY_MAX_AGE_MS && !refreshing.has(key)) {
+            refreshing.add(key);
             c.executionCtx.waitUntil(
-              generate()
-                .then((body) => (body instanceof ReadableStream ? new Response(body).text() : body))
-                .then(store)
+              load()
                 .catch(() => {})
-                .finally(() => refreshing.delete(canonical)),
+                .finally(() => refreshing.delete(key)),
             );
           }
-          return c.body(await copy.arrayBuffer(), 200, { ...headers, ...CACHE_HEADERS });
+          const body =
+            image === "png"
+              ? await renderPng(copy.days, theme, copy.start, year)
+              : renderSvg(copy.days, theme, copy.start, year, copy.years);
+          return c.body(body, 200, { ...headers, ...CACHE_HEADERS });
         }
 
-        const svg = await generate();
-        if (!(svg instanceof ReadableStream)) {
-          // A finished body is cacheable as it is; one that needed splitting also gets a copy to refresh from.
-          if (split) c.executionCtx.waitUntil(store(svg));
-          return c.body(svg, 200, { ...headers, ...CACHE_HEADERS });
+        if (!(await c.env.RATE_LIMITER.limit({ key: username })).success) {
+          return fail(c, 429, "Too many requests");
         }
-
-        // The stream goes out uncached; the copy is stored only if it ends cleanly, so an
-        // incomplete SVG is never stored.
-        const [body, whole] = svg.tee();
-        c.executionCtx.waitUntil(
-          new Response(whole)
-            .text()
-            .then(store)
-            .catch(() => {}),
-        );
-        return c.body(body, 200, { ...headers, "Cache-Control": "no-store" });
+        const loadToEnd = (options?: FetchCalendarOptions) => {
+          const calendar = load(options);
+          c.executionCtx.waitUntil(calendar.catch(() => {}));
+          return calendar;
+        };
+        // A PNG can't be drawn incrementally, so it is only sent once complete.
+        const body =
+          image === "png"
+            ? await renderPng((await loadToEnd()).days, theme, start, year)
+            : await progressiveSvg(loadToEnd, start, theme, year);
+        // A stream may still fail, so it goes out uncached; later requests use the copy.
+        return c.body(body, 200, {
+          ...headers,
+          ...(body instanceof ReadableStream ? { "Cache-Control": "no-store" } : CACHE_HEADERS),
+        });
       } catch (error) {
         if (!(error instanceof GitHubError)) throw error;
         if (error.status === 404) return fail(c, 404, "User not found");

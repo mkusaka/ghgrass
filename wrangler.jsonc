@@ -1,9 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ghgrass",
-  "main": "src/index.ts",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-11-01",
   "cache": { "enabled": true },
+  "exports": {
+    // Runs on every request to notice hard reloads; `Cached` behind it is what gets cached.
+    "default": { "type": "worker", "cache": { "enabled": false } },
+    "Cached": { "type": "worker", "cache": { "enabled": true } },
+  },
   "ratelimits": [
     {
       "name": "RATE_LIMITER",

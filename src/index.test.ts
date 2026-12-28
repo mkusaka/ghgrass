@@ -10,6 +10,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const pending: Promise<unknown>[] = [];
+const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} };
 const allow = { limit: async () => ({ success: true }) };
 const { privateKey } = await crypto.subtle.generateKey(
   { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
@@ -46,7 +48,7 @@ const graphqlCalls = (fetchMock: ReturnType<typeof stubGitHub>) =>
 test("returns the graph as cacheable SVG", async () => {
   vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   const fetchMock = stubGitHub();
-  const response = await app.request("/api/octocat.svg", {}, env);
+  const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Type")).toBe("image/svg+xml; charset=utf-8");
   expect(response.headers.get("Cache-Control")).toBe("public, max-age=0");
@@ -66,7 +68,7 @@ test("returns the graph as cacheable SVG", async () => {
 
 test("serves a cacheable HTML page that embeds the SVG URL without calling GitHub", async () => {
   const fetchMock = stubGitHub();
-  const response = await app.request("/api/octocat?theme=dark", {}, env);
+  const response = await app.request("/api/octocat?theme=dark", {}, env, ctx as never);
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
   expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBe(
@@ -87,7 +89,7 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
 
 test("returns the graph as PNG", async () => {
   stubGitHub();
-  const response = await app.request("/api/octocat.png", {}, env);
+  const response = await app.request("/api/octocat.png", {}, env, ctx as never);
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Type")).toBe("image/png");
   const png = new Uint8Array(await response.arrayBuffer());
@@ -113,7 +115,7 @@ test("returns the graph as PNG", async () => {
 
 test("renders the dark theme", async () => {
   stubGitHub();
-  const response = await app.request("/api/octocat.svg?theme=dark", {}, env);
+  const response = await app.request("/api/octocat.svg?theme=dark", {}, env, ctx as never);
   expect(await response.text()).toContain("#56d364");
 });
 
@@ -123,9 +125,10 @@ test.each([
   ["/api/octocat.svg?theme=dark&utm=x", "/api/octocat.svg?theme=dark"],
   ["/api/Octocat?theme=light", "/api/octocat"],
   ["/api/octocat.html?theme=dark", "/api/octocat?theme=dark"],
+  ["/api/octocat.svg?year=2025&theme=dark", "/api/octocat.svg?theme=dark&year=2025"],
 ])("redirects %s to the canonical URL", async (path, location) => {
   const fetchMock = stubGitHub();
-  const response = await app.request(path, {}, env);
+  const response = await app.request(path, {}, env, ctx as never);
   expect(response.status).toBe(301);
   expect(response.headers.get("Location")).toBe(location);
   expect(fetchMock).not.toHaveBeenCalled();
@@ -140,8 +143,10 @@ test.each([
   "/api/octocat.svg.html",
   "/api/octo.cat",
   "/api/octocat.svg?theme=blue",
+  "/api/octocat.svg?year=1969",
+  "/api/octocat.svg?year=2099",
 ])("rejects %s with an uncached 400", async (path) => {
-  const response = await app.request(path, {}, env);
+  const response = await app.request(path, {}, env, ctx as never);
   expect(response.status).toBe(400);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBeNull();
@@ -149,7 +154,7 @@ test.each([
 
 test("returns 404 for missing users", async () => {
   stubGitHub(() => Response.json({ data: { user: null }, errors: [{ type: "NOT_FOUND" }] }));
-  const response = await app.request("/api/nobody.svg", {}, env);
+  const response = await app.request("/api/nobody.svg", {}, env, ctx as never);
   expect(response.status).toBe(404);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
@@ -166,7 +171,7 @@ test("returns 429 when the rate limiter refuses", async () => {
 
 test("hides GitHub failures and the token behind an uncached 503", async () => {
   stubGitHub(() => new Response("bad credentials secret-token", { status: 401 }));
-  const response = await app.request("/api/octocat.svg", {}, env);
+  const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
   expect(response.status).toBe(503);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBeNull();
@@ -185,7 +190,7 @@ test("hides unexpected errors behind an uncached 500", async () => {
 });
 
 test("returns an uncached 404 for other paths", async () => {
-  const response = await app.request("/", {}, env);
+  const response = await app.request("/", {}, env, ctx as never);
   expect(response.status).toBe(404);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
@@ -202,8 +207,6 @@ test("streams the SVG uncached when the whole range needs splitting", async () =
   });
   const put = vi.fn(async (_request: Request, _response: Response) => {});
   vi.stubGlobal("caches", { default: { put, match: async () => undefined } });
-  const pending: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} };
   const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -215,37 +218,72 @@ test("streams the SVG uncached when the whole range needs splitting", async () =
   await Promise.all(pending);
   expect(put).toHaveBeenCalledOnce();
   const [key, stored] = put.mock.calls[0]!;
-  expect(key.url).toBe("http://localhost/copy/api/octocat.svg");
+  expect(key.url).toBe("http://localhost/copy/octocat/last-year");
   expect(stored.headers.get("Cache-Control")).toBe("public, max-age=86400");
-  expect(await stored.text()).toBe(text);
+  expect(((await stored.json()) as { days: unknown }).days).toEqual([{ date: "2026-11-15", count: 3, level: 4 }]);
 });
 
-test("serves a stored copy as cacheable and refreshes it in the background once stale", async () => {
+// A Cache API stand-in that keeps what is put.
+function stubCache() {
+  const stored = new Map<string, Response>();
+  const put = vi.fn(async (request: Request, response: Response) => void stored.set(request.url, response));
+  vi.stubGlobal("caches", { default: { put, match: async (request: Request) => stored.get(request.url)?.clone() } });
+  return put;
+}
+
+test("fetches a graph once for both themes and image types, but separately per year", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   const fetchMock = stubGitHub();
-  const copyOf = (generated: number) =>
-    new Response("<svg>copy</svg>", { headers: { "X-Generated": String(generated) } });
-  const pending: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} };
-  const run = async (generated: number) => {
-    const put = vi.fn(async (_request: Request, _response: Response) => {});
-    vi.stubGlobal("caches", { default: { put, match: async () => copyOf(generated) } });
-    const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
-    await Promise.all(pending);
-    return { response, put };
-  };
-
-  const fresh = await run(Date.now());
-  expect(await fresh.response.text()).toBe("<svg>copy</svg>");
-  expect(fresh.response.headers.get("Cloudflare-CDN-Cache-Control")).toBe(
-    "public, max-age=600, stale-while-revalidate=3600",
-  );
-  expect(fresh.put).not.toHaveBeenCalled();
-  expect(graphqlCalls(fetchMock)).toHaveLength(0);
-
-  const stale = await run(Date.now() - 601_000);
-  expect(await stale.response.text()).toBe("<svg>copy</svg>");
-  expect(stale.put).toHaveBeenCalledOnce();
+  const put = stubCache();
+  const get = (path: string) => app.request(path, {}, env, ctx as never);
+  await get("/api/octocat.svg");
+  expect(put.mock.calls[0]![1].headers.get("Cache-Control")).toBe("public, max-age=600");
+  const dark = await get("/api/octocat.svg?theme=dark");
+  expect(dark.headers.get("Cloudflare-CDN-Cache-Control")).toBe("public, max-age=600, stale-while-revalidate=3600");
+  expect(await dark.text()).toContain("#56d364");
+  expect((await get("/api/octocat.png")).headers.get("Content-Type")).toBe("image/png");
   expect(graphqlCalls(fetchMock)).toHaveLength(1);
+
+  await get("/api/octocat.svg?theme=dark&year=2025");
+  await get("/api/octocat.svg?year=2025");
+  expect(graphqlCalls(fetchMock)).toHaveLength(2);
+  expect(JSON.parse(graphqlCalls(fetchMock)[1]![1].body as string).variables).toMatchObject({
+    from: "2025-01-01T00:00:00Z",
+    to: "2025-12-31T23:59:59Z",
+  });
+});
+
+test("serves an old copy while refreshing it in the background", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
+  const fetchMock = stubGitHub();
+  const put = stubCache();
+  await app.request("/api/octocat.svg", {}, env, ctx as never);
+  vi.setSystemTime(new Date("2026-11-15T12:10:01Z"));
+  const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
+  expect(response.status).toBe(200);
+  await Promise.all(pending);
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(graphqlCalls(fetchMock)).toHaveLength(2);
+});
+
+test("a hard reload replaces the copy, then purges the edge", async () => {
+  const fetchMock = stubGitHub();
+  const put = stubCache();
+  await app.request("/api/octocat.svg", {}, env, ctx as never);
+  const PURGE = vi.fn(async () => expect(put).toHaveBeenCalledTimes(2));
+  const response = await app.request("/api/octocat.svg?theme=dark", {}, { ...env, PURGE }, ctx as never);
+  expect(response.headers.get("Cache-Tag")).toBe("octocat/last-year");
+  await Promise.all(pending);
+  expect(PURGE).toHaveBeenCalledExactlyOnceWith("octocat/last-year");
+  expect(graphqlCalls(fetchMock)).toHaveLength(2);
+});
+
+test("the page keeps the year in its links and offers both image URLs", async () => {
+  const html = await (await app.request("/api/octocat?theme=dark&year=2025", {}, env, ctx as never)).text();
+  expect(html).toContain('data-period="in 2025"');
+  expect(html).toContain('<a href="/api/octocat?year=2025">');
+  expect(html).toContain('data-url="http://localhost/api/octocat.svg?theme=dark&amp;year=2025"');
+  expect(html).toContain('data-url="http://localhost/api/octocat.png?theme=dark&amp;year=2025"');
 });
 
 test("does not cache a stream that ends abnormally", async () => {
@@ -262,45 +300,8 @@ test("does not cache a stream that ends abnormally", async () => {
   });
   const put = vi.fn();
   vi.stubGlobal("caches", { default: { put, match: async () => undefined } });
-  const pending: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} };
   const response = await app.request("/api/octocat.svg", {}, env, ctx as never);
   await expect(response.text()).rejects.toThrow();
   await Promise.all(pending);
   expect(put).not.toHaveBeenCalled();
-});
-
-test("stores a PNG copy when the range was split, and refreshes it in the background once stale", async () => {
-  vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
-  let calls = 0;
-  stubGitHub(() => {
-    // The whole year fails all 3 attempts, then every chunk succeeds.
-    if (++calls <= 3) return new Response("", { status: 502 });
-    return Response.json({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [{ contributionDays: [
-      { date: "2026-11-15", contributionCount: 3, contributionLevel: "FOURTH_QUARTILE" },
-    ] }] } } } } });
-  });
-  const put = vi.fn(async (_request: Request, _response: Response) => {});
-  const pending: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} };
-  vi.stubGlobal("caches", { default: { put, match: async () => undefined } });
-  const response = await app.request("/api/octocat.png?theme=dark", {}, env, ctx as never);
-  const png = new Uint8Array(await response.arrayBuffer());
-  expect(response.headers.get("Cache-Control")).toBe("public, max-age=0");
-  await Promise.all(pending);
-  const [key, stored] = put.mock.calls[0]!;
-  expect(key.url).toBe("http://localhost/copy/api/octocat.png?theme=dark");
-  expect(stored.headers.get("Content-Type")).toBe("image/png");
-  expect(stored.headers.get("Cache-Control")).toBe("public, max-age=86400");
-  expect(new Uint8Array(await stored.arrayBuffer())).toEqual(png);
-
-  // A stale copy is served as is while a fresh render replaces it.
-  calls = 100;
-  const refreshed = vi.fn(async (_request: Request, _response: Response) => {});
-  const old = new Response(png, { headers: { "X-Generated": String(Date.now() - 601_000) } });
-  vi.stubGlobal("caches", { default: { put: refreshed, match: async () => old } });
-  const stale = await app.request("/api/octocat.png?theme=dark", {}, env, ctx as never);
-  expect(new Uint8Array(await stale.arrayBuffer())).toEqual(png);
-  await Promise.all(pending);
-  expect(refreshed).toHaveBeenCalledOnce();
 });

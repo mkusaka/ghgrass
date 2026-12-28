@@ -1,4 +1,4 @@
-import type { FetchCalendarOptions } from "./github";
+import type { Calendar, FetchCalendarOptions } from "./github";
 import { relevel } from "./github";
 import { createLayout, FinalStyles, GrassChunk, lastYearTotal, renderSvg, svgFooter, svgHeader } from "./render";
 import type { Day, Theme } from "./types";
@@ -11,16 +11,15 @@ import type { Day, Theme } from "./types";
  * that, the returned promise rejects.
  */
 export function progressiveSvg(
-  load: (options: FetchCalendarOptions) => Promise<Day[]>,
+  load: (options: FetchCalendarOptions) => Promise<Calendar>,
   start: number,
   theme: Theme,
-  signal?: AbortSignal,
+  year?: number,
 ): Promise<string | ReadableStream<Uint8Array>> {
   return new Promise((resolve, reject) => {
-    const layout = createLayout(start);
+    const layout = createLayout(start, year);
     const encoder = new TextEncoder();
     const abort = new AbortController();
-    signal?.addEventListener("abort", () => abort.abort(signal.reason));
     // Days received so far (a date seen twice, from overlapping chunks, counts once) and
     // the level each is currently shown with.
     const have = new Map<string, Day>();
@@ -65,9 +64,9 @@ export function progressiveSvg(
         send(String(<FinalStyles levels={moved} theme={theme} />));
       },
     }).then(
-      (days) => {
-        if (!streaming) return resolve(renderSvg(days, theme, start));
-        send(svgFooter(lastYearTotal(days), changes(days), theme));
+      ({ days, years }) => {
+        if (!streaming) return resolve(renderSvg(days, theme, start, year, years));
+        send(svgFooter(lastYearTotal(days), changes(days), theme, years));
         if (!abort.signal.aborted) controller.close();
       },
       (error) => {
