@@ -96,7 +96,8 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   expect(html).toContain('<link rel="icon" href="data:image/svg+xml,');
   expect(html).toContain('<meta property="og:image" content="http://localhost/api/octocat.png?theme=dark"/>');
   expect(html).toContain("background:#0d1117");
-  expect(html).toContain('data="/api/octocat.svg?theme=dark"');
+  // The size of the SVG, so that the layout does not shift when it loads.
+  expect(html).toContain('data="/api/octocat.svg?theme=dark" width="717" height="122"');
   expect(html).toContain("color:#f0f6fc");
   expect(html).toContain("in the last year");
   expect(html).toContain('<a href="/api/octocat">☀ Light</a>');

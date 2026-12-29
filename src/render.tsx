@@ -313,6 +313,8 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
       ? [apiPath(username, undefined, "light", year), "☀ Light"]
       : [apiPath(username, undefined, "dark", year), "☾ Dark"];
   const colors = themes[theme];
+  // Reserves the graph's space while it loads; only the year affects the size.
+  const { width, height } = createLayout(Date.UTC(year ?? 1970, 0, 1), year);
   const css = `body{margin:0;padding:16px;background:${colors.page}}header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}h2{margin:0;min-height:24px;font:400 16px/24px ${FONT};color:${colors.heading}}a,button{font:12px ${FONT};color:${colors.text};text-decoration:none;white-space:nowrap}main{display:flex;gap:24px;max-width:860px}section{min-width:0}section>div{overflow-x:auto}object{display:block}button{margin:12px 8px 0 0;padding:4px 10px;border:1px solid;border-radius:6px;background:none;cursor:pointer}nav{display:flex;flex-direction:column;flex:1 0 88px}nav a{padding:8px 16px;border-radius:6px}nav a[aria-current]{background:${colors.accent};color:#fff}@media(max-width:860px){main{flex-direction:column;gap:12px}nav{flex:none;flex-direction:row;overflow-x:auto}}`;
   return `<!doctype html>${(
     <html lang="en">
@@ -334,7 +336,7 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
       <main>
         <section>
           <div>
-            <object type="image/svg+xml" data={svgUrl} onload="loaded(this)">{username}'s contribution graph</object>
+            <object type="image/svg+xml" data={svgUrl} width={width} height={height} onload="loaded(this)">{username}'s contribution graph</object>
           </div>
           <button type="button" data-url={origin + svgUrl}>Copy SVG URL</button>
           <button type="button" data-url={origin + pngUrl}>Copy PNG URL</button>
