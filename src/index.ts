@@ -3,10 +3,11 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import * as v from "valibot";
 
+import { fetchActivity, renderActivity } from "./activity";
 import type { CalendarEnv } from "./calendar";
 import { readCalendar } from "./calendar";
 import type { FetchCalendarOptions } from "./github";
-import { GitHubError } from "./github";
+import { GitHubError, installationToken } from "./github";
 import { apiPath, renderHtml, renderPng } from "./render";
 import { progressiveSvg } from "./streaming";
 
@@ -51,6 +52,24 @@ const query = v.object({
 
 function fail(c: Context<Env>, status: 400 | 404 | 429 | 500 | 502 | 503, message: string) {
   return c.text(message, status, { "Cache-Control": "no-store" });
+}
+
+const activityParams = v.object({
+  username: v.pipe(v.string(), v.regex(/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i), v.toLowerCase()),
+});
+const activityQuery = v.object({
+  month: v.pipe(
+    v.string(),
+    v.regex(/^(19[7-9]|20\d)\d-(0[1-9]|1[0-2])$/),
+    v.check((month) => month <= new Date().toISOString().slice(0, 7)),
+  ),
+});
+
+function failGitHub(c: Context<Env>, error: unknown) {
+  if (!(error instanceof GitHubError)) throw error;
+  if (error.status === 404) return fail(c, 404, "User not found");
+  if (error.status === 429) return fail(c, 429, "Too many requests");
+  return fail(c, error.status, "GitHub is unavailable");
 }
 
 const invalid = (result: { success: boolean }, c: Context<Env>) =>
@@ -113,10 +132,32 @@ const app = new Hono<Env>()
           ...(body instanceof ReadableStream ? { "Cache-Control": "no-store" } : CACHE_HEADERS),
         });
       } catch (error) {
-        if (!(error instanceof GitHubError)) throw error;
-        if (error.status === 404) return fail(c, 404, "User not found");
-        if (error.status === 429) return fail(c, 429, "Too many requests");
-        return fail(c, error.status, "GitHub is unavailable");
+        return failGitHub(c, error);
+      }
+    },
+  )
+  .get(
+    "/api/:username/activity",
+    vValidator("param", activityParams, invalid),
+    vValidator("query", activityQuery, invalid),
+    async (c) => {
+      const { username } = c.req.valid("param");
+      const { month } = c.req.valid("query");
+      const url = new URL(c.req.url);
+      const canonical = `/api/${username}/activity?month=${month}`;
+      if (url.pathname + url.search !== canonical) return c.redirect(canonical, 301);
+      // Limited apart from the graph, so that paging through months never blocks it.
+      if (!(await c.env.RATE_LIMITER.limit({ key: `${username}/activity` })).success) {
+        return fail(c, 429, "Too many requests");
+      }
+      try {
+        const token = await installationToken({
+          clientId: c.env.GITHUB_APP_CLIENT_ID,
+          privateKey: c.env.GITHUB_APP_PRIVATE_KEY,
+        });
+        return c.html(renderActivity(await fetchActivity(token, username, month)), 200, CACHE_HEADERS);
+      } catch (error) {
+        return failGitHub(c, error);
       }
     },
   )

@@ -1,0 +1,73 @@
+import { afterEach, expect, test, vi } from "vitest";
+
+import { fetchActivity, renderActivity } from "./activity";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const repository = (nameWithOwner: string, isPrivate = false) => ({ nameWithOwner, isPrivate, primaryLanguage: null });
+const now = new Date("2026-12-30T12:00:00Z");
+
+// Answers like GitHub: ranges longer than `maxDays` fail, others have 2 commits.
+function stubGitHub(maxDays: number, extra: object = {}) {
+  const ranges: string[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const { from, to } = JSON.parse(init.body as string).variables;
+    ranges.push(`${from.slice(0, 10)} ${to.slice(0, 10)}`);
+    if (Date.parse(to) - Date.parse(from) > maxDays * 86_400_000) return Response.json({ errors: [{}] });
+    return Response.json({ data: { user: { contributionsCollection: {
+      hasActivityInThePast: from.startsWith("2026-11-01") || from.startsWith("2026-12-01"),
+      restrictedContributionsCount: 1,
+      totalCommitContributions: 2,
+      totalRepositoriesWithContributedCommits: 1,
+      commitContributionsByRepository: [{ repository: repository("octocat/hello"), contributions: { totalCount: 2 } }],
+      ...extra,
+    } } } });
+  });
+  return ranges;
+}
+
+test("fetches the current month up to today and links to the month before", async () => {
+  const ranges = stubGitHub(31);
+  const html = renderActivity(await fetchActivity("token", "octocat", "2026-12", now));
+  expect(ranges).toEqual(["2026-12-01 2026-12-30"]);
+  expect(html).toContain("Created 2 commits in 1 repository<");
+  expect(html).toContain("Dec 1 – Dec 30");
+  expect(html).toContain('data-month="2026-11"');
+});
+
+test("adds up the weeks of a month that GitHub fails on", async () => {
+  const ranges = stubGitHub(7);
+  const activity = await fetchActivity("token", "octocat", "2026-11", now);
+  expect(ranges.slice(1)).toEqual([
+    "2026-11-01 2026-11-07", "2026-11-08 2026-11-14", "2026-11-15 2026-11-21", "2026-11-22 2026-11-28", "2026-11-29 2026-11-30",
+  ]);
+  expect(activity).toMatchObject({
+    more: true,
+    restricted: 5,
+    commits: { total: 10, repositories: 1, list: [{ name: "octocat/hello", count: 10 }] },
+  });
+});
+
+test("has no button once there is no earlier activity", async () => {
+  stubGitHub(31, { hasActivityInThePast: false });
+  expect(renderActivity(await fetchActivity("token", "octocat", "2026-11", now))).not.toContain("<button");
+});
+
+test("escapes titles and leaves out private repositories", async () => {
+  const secret = repository("octocat/secret", true);
+  const pullRequest = { title: "<img onerror=x>", url: "https://github.com/a/b/pull/1", comments: { totalCount: 3 } };
+  const popular = (repo: object) => ({
+    popularPullRequestContribution: { occurredAt: "2026-12-08T00:00:00Z", pullRequest: { ...pullRequest, repository: repo } },
+  });
+  stubGitHub(31, popular(repository("a/b")));
+  const html = renderActivity(await fetchActivity("token", "octocat", "2026-12", now));
+  expect(html).toContain("&lt;img onerror=x&gt;");
+  expect(html).not.toContain("<img");
+
+  stubGitHub(31, {
+    ...popular(secret),
+    commitContributionsByRepository: [{ repository: secret, contributions: { totalCount: 2 } }],
+    repositoryContributions: { totalCount: 1, nodes: [{ occurredAt: "2026-12-08T00:00:00Z", repository: secret }] },
+  });
+  expect(renderActivity(await fetchActivity("token", "octocat", "2026-12", now))).not.toContain("secret");
+});

@@ -23,6 +23,8 @@ embeds the SVG under a "N contributions in the last year" heading and scrolls si
 to the latest week, like the graph on GitHub. A link at the top right switches the theme,
 the years with contributions are listed as on GitHub, and buttons copy the SVG and PNG URLs.
 It shares the SVG's cache and never calls GitHub itself.
+Below the graph it loads the public activity of the latest month (of the selected year) from
+`/api/<username>/activity?month=YYYY-MM`, an HTML fragment, and "Show more activity" adds the month before.
 `/api/<username>.png` renders the page (heading and graph) as a PNG, used as its `og:image`
 for link previews (Slack, X, ...), which can't show SVG. `scripts/glyphs.py` regenerates
 its prerendered text glyphs in `src/glyphs.ts`.
@@ -95,6 +97,9 @@ the link opens the HTML page, where hovering or tapping a day shows its count:
   it from GitHub again and purges its cached images. Workers Cache ignores that request header, so an
   uncached entrypoint runs in front of the cached ones. A hard reload counts twice towards the
   rate limit; beyond it, or when GitHub fails, the cached graph is served.
+- Activity is fetched a month at a time, or by weeks (failing weeks by days) and added up when GitHub
+  fails on the month. Private repositories are only counted, never named. It has a rate limit
+  of its own per username, and is cached like the images; a hard reload does not refresh it.
 - Colors come from `@primer/primitives` 11.10.0.
 
 ## GitHub App

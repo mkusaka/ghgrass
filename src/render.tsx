@@ -283,7 +283,33 @@ function loaded(graph) {
   });
   nav.replaceChildren(nav.firstElementChild, ...links);
 }
-for (const button of document.querySelectorAll("button")) {
+const activity = document.getElementById("activity");
+async function showActivity(button) {
+  const before = button.previousElementSibling, focused = document.activeElement === button;
+  button.disabled = true;
+  button.textContent = "Loading activity…";
+  try {
+    const response = await fetch(location.pathname + "/activity?month=" + button.dataset.month);
+    if (!response.ok) throw new Error(response.status);
+    button.outerHTML = await response.text();
+    if (focused) before.nextElementSibling.focus({ preventScroll: true });
+  } catch {
+    button.disabled = false;
+    button.textContent = "Couldn't load activity. Try again";
+  }
+}
+activity.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button) showActivity(button);
+});
+{
+  // The latest month (UTC) of the selected year.
+  const button = activity.querySelector("button"), now = new Date().toISOString().slice(0, 7);
+  const year = new URLSearchParams(location.search).get("year");
+  button.dataset.month = year && year < now.slice(0, 4) ? year + "-12" : now;
+  showActivity(button);
+}
+for (const button of document.querySelectorAll("button[data-url]")) {
   const label = button.textContent;
   button.addEventListener("click", async () => {
     try {
@@ -315,7 +341,9 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
   const colors = themes[theme];
   // Reserves the graph's space while it loads; only the year affects the size.
   const { width, height } = createLayout(Date.UTC(year ?? 1970, 0, 1), year);
-  const css = `body{margin:0;padding:16px;background:${colors.page}}header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}h2{margin:0;min-height:24px;font:400 16px/24px ${FONT};color:${colors.heading}}a,button{font:12px ${FONT};color:${colors.text};text-decoration:none;white-space:nowrap}main{display:flex;gap:24px;max-width:860px}section{min-width:0}section>div{overflow-x:auto}object{display:block}button{margin:12px 8px 0 0;padding:4px 10px;border:1px solid;border-radius:6px;background:none;cursor:pointer}nav{display:flex;flex-direction:column;flex:1 0 88px}nav a{padding:8px 16px;border-radius:6px}nav a[aria-current]{background:${colors.accent};color:#fff}@media(max-width:860px){main{flex-direction:column;gap:12px}nav{flex:none;flex-direction:row;overflow-x:auto}}`;
+  const css = `body{margin:0;padding:16px;background:${colors.page}}header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}h1{margin:0;font:600 20px/24px ${FONT}}h2{margin:0 0 8px;min-height:24px;font:400 16px/24px ${FONT};color:${colors.heading}}a,button{font:12px ${FONT};color:${colors.text};text-decoration:none;white-space:nowrap}h1 a{font:inherit;color:${colors.heading};white-space:normal;overflow-wrap:anywhere}h1 a:hover{text-decoration:underline}main{display:grid;grid-template:auto 1fr/minmax(0,max-content) minmax(88px,1fr);gap:24px;max-width:860px}section{min-width:0}section>div{overflow-x:auto}object{display:block}button{margin:12px 8px 0 0;padding:4px 10px;border:1px solid;border-radius:6px;background:none;cursor:pointer}nav{display:flex;flex-direction:column;grid-area:1/2/3}nav a{padding:8px 16px;border-radius:6px}nav a[aria-current]{background:${colors.accent};color:#fff}@media(max-width:860px){header>a{padding:8px 0}main{display:flex;flex-direction:column;gap:12px}section{padding:12px 16px 16px;border:1px solid ${colors.box};border-radius:6px}button{padding:8px 12px}nav{flex-direction:row;overflow-x:auto}}` +
+    // No width of its own, so that the graph alone sizes the column.
+    `#activity{width:0;min-width:100%;font:14px/21px ${FONT};color:${colors.heading}}#activity h2{margin:12px 0 8px}#activity a{font:inherit;color:${colors.link};white-space:normal;overflow-wrap:anywhere}#activity a:hover{text-decoration:underline}#activity small{font-size:12px;color:${colors.text}}article{outline:none}article h3{display:flex;align-items:center;gap:4px;margin:0;padding:8px 0;font:600 12px/18px ${FONT}}article h3 small{font-weight:400}article h3:after{content:"";flex:1;margin-left:12px;border-top:1px solid ${colors.box}}article details,article p{margin:0 0 0 8px;padding:8px 0 16px 20px;border-left:2px solid ${colors.box}}summary{font-size:16px;line-height:24px;cursor:pointer;overflow-wrap:anywhere}article ul{margin:0;padding:0;list-style:none}article li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:4px}article li>small{flex:none}article i{flex:none;width:112px}article u{display:block;height:8px;border-radius:4px;background:${colors.levels[3]}}article b{display:inline-block;width:10px;height:10px;border-radius:50%}#activity button{width:100%;margin:16px 0;padding:8px;border-color:${colors.box};font-weight:600;color:${colors.link}}#activity button:disabled{color:${colors.text};cursor:default}`;
   return `<!doctype html>${(
     <html lang="en">
       <meta charset="utf-8" />
@@ -330,9 +358,10 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
       <meta name="twitter:card" content="summary_large_image" />
       <style dangerouslySetInnerHTML={{ __html: css }} />
       <header>
-        <h2 data-period={period(year)}></h2>
+        <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
         <a href={toggle[0]}>{toggle[1]}</a>
       </header>
+      <h2 data-period={period(year)}></h2>
       <main>
         <section>
           <div>
@@ -344,6 +373,10 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
         <nav aria-label="Year">
           <a href={apiPath(username, undefined, theme)} aria-current={year === undefined ? "page" : undefined}>Last year</a>
         </nav>
+        <div id="activity">
+          <h2>Contribution activity</h2>
+          <button type="button" disabled>Loading activity…</button>
+        </div>
       </main>
       <script dangerouslySetInnerHTML={{ __html: HTML_SCRIPT }} />
     </html>

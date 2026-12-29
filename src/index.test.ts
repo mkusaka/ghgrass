@@ -99,6 +99,7 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   // The size of the SVG, so that the layout does not shift when it loads.
   expect(html).toContain('data="/api/octocat.svg?theme=dark" width="717" height="122"');
   expect(html).toContain("color:#f0f6fc");
+  expect(html).toContain('<h1><a href="https://github.com/octocat">octocat</a></h1>');
   expect(html).toContain("in the last year");
   expect(html).toContain('<a href="/api/octocat">☀ Light</a>');
   expect(fetchMock).not.toHaveBeenCalled();
@@ -308,4 +309,19 @@ test("cuts off a stream that fails midway and purges its calendar", async () => 
   await expect(response.text()).rejects.toThrow();
   await Promise.all(pending);
   expect(env.CALENDARS.purge).toHaveBeenCalledExactlyOnceWith("octocat/last-year");
+});
+
+test("serves cacheable activity, limited apart from the graph", async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
+  const fetchMock = stubGitHub();
+  const limit = vi.fn(allow.limit);
+  const get = (path: string) => app.request(path, {}, { ...env, RATE_LIMITER: { limit } }, ctx as never);
+  const response = await get("/api/octocat/activity?month=2026-11");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toContain("max-age=600");
+  expect(limit).toHaveBeenCalledWith({ key: "octocat/activity" });
+  expect(graphqlCalls(fetchMock)).toHaveLength(1);
+
+  expect((await get("/api/Octocat/activity?month=2026-11&x=1")).headers.get("Location")).toBe("/api/octocat/activity?month=2026-11");
+  for (const query of ["", "?month=2026-12", "?month=2026-13"]) expect((await get("/api/octocat/activity" + query)).status).toBe(400);
 });

@@ -37,16 +37,13 @@ const LEVELS: Record<string, Level> = {
 };
 
 type ApiDay = { date: string; contributionCount: number; contributionLevel: string };
-type GraphQLResponse = {
+type GraphQLResponse<Collection> = {
   errors?: { type?: string }[];
-  data?: {
-    user: {
-      contributionsCollection?: {
-        contributionCalendar?: { weeks: { contributionDays: ApiDay[] }[] };
-        contributionYears?: number[];
-      } | null;
-    } | null;
-  } | null;
+  data?: { user: { contributionsCollection?: Partial<Collection> | null } | null } | null;
+};
+type CalendarCollection = {
+  contributionCalendar: { weeks: { contributionDays: ApiDay[] }[] };
+  contributionYears: number[];
 };
 
 export class GitHubError extends Error {
@@ -56,7 +53,7 @@ export class GitHubError extends Error {
 }
 
 // Thrown for failures that a smaller date range may avoid.
-class SplittableError extends Error {}
+export class SplittableError extends Error {}
 
 export type AppCredentials = { clientId: string; privateKey: string };
 
@@ -132,7 +129,9 @@ export function yearRange(now: Date, year?: number) {
   return { start, end };
 }
 
-async function request(
+/** The user's contributionsCollection from `start` to `end` (UTC midnights, inclusive). */
+export async function queryContributions<Collection>(
+  query: string,
   token: string,
   login: string,
   start: number,
@@ -150,7 +149,7 @@ async function request(
         "User-Agent": "ghgrass",
       },
       body: JSON.stringify({
-        query: QUERY,
+        query,
         variables: { login, from: `${isoDate(start)}T00:00:00Z`, to: `${isoDate(end)}T23:59:59Z` },
       }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
@@ -163,16 +162,21 @@ async function request(
   if ([401, 403, 429].includes(response.status)) throw new GitHubError(503);
   if (!response.ok) throw new SplittableError();
 
-  const json = (await response.json().catch(() => null)) as GraphQLResponse | null;
+  const json = (await response.json().catch(() => null)) as GraphQLResponse<Collection> | null;
   if (json?.errors?.some((error) => error.type === "RATE_LIMITED")) throw new GitHubError(503);
   if (json?.data?.user === null) throw new GitHubError(404);
   const collection = json?.data?.user?.contributionsCollection;
-  const calendar = collection?.contributionCalendar;
-  // "Something went wrong" errors come back as HTTP 200 without a calendar.
-  if (!calendar) throw new SplittableError();
+  // "Something went wrong" errors come back as HTTP 200 without data.
+  if (!collection) throw new SplittableError();
+  return collection;
+}
+
+async function request(...args: [token: string, login: string, start: number, end: number, signal?: AbortSignal, timeout?: number]) {
+  const { contributionCalendar, contributionYears } = await queryContributions<CalendarCollection>(QUERY, ...args);
+  if (!contributionCalendar) throw new SplittableError();
   return {
-    days: calendar.weeks.flatMap((week) => week.contributionDays),
-    years: collection?.contributionYears ?? [],
+    days: contributionCalendar.weeks.flatMap((week) => week.contributionDays),
+    years: contributionYears ?? [],
   };
 }
 
