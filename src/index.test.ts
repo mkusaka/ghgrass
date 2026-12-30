@@ -101,6 +101,7 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   expect(html).toContain("color:#f0f6fc");
   expect(html).toContain('<h1><a href="https://github.com/octocat">octocat</a></h1>');
   expect(html).toContain("in the last year");
+  expect(html).toContain('<nav aria-label="Year" style="visibility:hidden">');
   expect(html).toContain('<a href="/api/octocat">☀ Light</a>');
   expect(fetchMock).not.toHaveBeenCalled();
 });

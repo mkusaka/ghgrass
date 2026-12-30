@@ -282,6 +282,7 @@ function loaded(graph) {
     return link;
   });
   nav.replaceChildren(nav.firstElementChild, ...links);
+  nav.style.visibility = "visible";
 }
 const activity = document.getElementById("activity");
 async function showActivity(button) {
@@ -370,7 +371,7 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
           <button type="button" data-url={origin + svgUrl}>Copy SVG URL</button>
           <button type="button" data-url={origin + pngUrl}>Copy PNG URL</button>
         </section>
-        <nav aria-label="Year">
+        <nav aria-label="Year" style="visibility:hidden">
           <a href={apiPath(username, undefined, theme)} aria-current={year === undefined ? "page" : undefined}>Last year</a>
         </nav>
         <div id="activity">
