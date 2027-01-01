@@ -31,6 +31,8 @@ function SearchIcon() {
   );
 }
 
+type GraphState = { phase: "loading" | "error" } | { phase: "ready"; total: number };
+
 function readYears(value: string | null | undefined) {
   return (value ?? "").split(",").filter((year) => /^\d{4}$/.test(year)).map(Number);
 }
@@ -47,18 +49,22 @@ export function Detail({ username, theme, year, width, height, activity }: {
   const menu = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
   const object = useRef<HTMLObjectElement>(null);
+  const graphHeading = useRef<HTMLHeadingElement>(null);
   const blobUrl = useRef<string | undefined>(undefined);
   const svg = apiPath(username, "svg", theme, year);
   const png = apiPath(username, "png", theme, year);
   const toggle = profilePath(username, theme === "dark" ? "light" : "dark", year);
   const yearsKey = `ghgrass:years:${location.pathname}`;
   const [source, setSource] = useState(svg);
-  const [total, setTotal] = useState<number>();
+  const [graph, setGraph] = useState<GraphState>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const [years, setYears] = useState(() => {
     try { return readYears(sessionStorage.getItem(yearsKey)); } catch { return []; }
   });
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const heading = graph.phase === "ready" ? contributionHeading(graph.total, year)
+    : graph.phase === "error" ? "Couldn’t load contribution graph." : "Loading contribution graph…";
   useDismissMenus(root);
 
   useLayoutEffect(() => {
@@ -73,17 +79,28 @@ export function Detail({ username, theme, year, width, height, activity }: {
 
   function graphLoaded() {
     const doc = object.current?.contentDocument, scroller = object.current?.parentElement;
-    if (!doc || !scroller) return;
+    const metadata = doc?.getElementById("graph-metadata");
+    if (!doc || !scroller || !metadata) {
+      // An incomplete stream can end without the final graph metadata.
+      setGraph({ phase: "error" });
+      return;
+    }
     // The current year is drawn whole, so its latest day is not always at the right end.
     let right = 0;
     for (const cell of doc.querySelectorAll("rect[id]")) right = Math.max(right, Number(cell.getAttribute("x")) + 10);
     scroller.scrollLeft = right - scroller.clientWidth;
-    const metadata = doc.getElementById("graph-metadata");
-    if (!metadata) return;
     const list = metadata.getAttribute("data-years");
-    setTotal(Number(metadata.getAttribute("data-total")));
+    setGraph({ phase: "ready", total: Number(metadata.getAttribute("data-total")) });
     setYears(readYears(list));
     try { sessionStorage.setItem(yearsKey, list ?? ""); } catch {}
+  }
+
+  function retryGraph() {
+    graphHeading.current?.focus({ preventScroll: true });
+    setStatus("");
+    setGraph({ phase: "loading" });
+    setSource(svg);
+    setAttempt((n) => n + 1);
   }
 
   async function hardReload() {
@@ -129,11 +146,16 @@ export function Detail({ username, theme, year, width, height, activity }: {
         </details>
       </header>
       <p id="reload-status" role="status">{status}</p>
-      <h2>{total === undefined ? "" : contributionHeading(total, year)}</h2>
+      <div class="graph-heading">
+        <h2 ref={graphHeading} id="graph-heading" tabindex={-1} aria-live="polite" data-loading={graph.phase === "loading" ? "" : undefined}>
+          {graph.phase === "loading" && <span class="graph-spinner" aria-hidden="true" />}{heading}
+        </h2>
+        {graph.phase === "error" && <button class="button" type="button" onClick={retryGraph} disabled={busy}>Retry graph</button>}
+      </div>
       <main class="detail-main">
-        <section class="graph">
+        <section class="graph" aria-labelledby="graph-heading" aria-busy={graph.phase === "loading" ? "true" : "false"}>
           <div>
-            <object ref={object} onLoad={graphLoaded} type="image/svg+xml" data={source} width={width} height={height}>
+            <object key={attempt} ref={object} onLoad={graphLoaded} onError={() => setGraph({ phase: "error" })} type="image/svg+xml" data={source} width={width} height={height}>
               {username}'s contribution graph
             </object>
           </div>

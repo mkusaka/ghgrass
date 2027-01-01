@@ -1,4 +1,10 @@
 h2 { margin: 0 0 8px; min-height: 24px; font: 400 16px/24px var(--font); color: var(--heading); }
+.graph-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.graph-heading h2 { margin: 0; }
+.graph-heading h2[data-loading] { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.graph-spinner { flex: none; width: 14px; height: 14px; border: 2px solid var(--box); border-top-color: var(--link); border-radius: 50%; animation: graph-spin .8s linear infinite; }
+@keyframes graph-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .graph-spinner { animation: none; } }
 .detail-main { display: grid; grid-template: auto 1fr / minmax(0,max-content) minmax(88px,1fr); gap: 24px; }
 .graph { min-width: 0; padding: 12px 16px 16px; border: 1px solid var(--box); border-radius: 6px; }
 .graph > div { overflow-x: auto; }
