@@ -106,6 +106,12 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+test("remembers the year list so it stays visible while the next graph loads", async () => {
+  const html = await (await app.request("/api/octocat", {}, env, ctx as never)).text();
+  expect(html).toContain('sessionStorage.getItem(yearsKey)');
+  expect(html).toContain("sessionStorage.setItem(yearsKey, data.years)");
+});
+
 test("returns the graph as PNG", async () => {
   stubGitHub();
   const response = await app.request("/api/octocat.png", {}, env, ctx as never);

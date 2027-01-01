@@ -259,20 +259,10 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 const HTML_SCRIPT = `
-function loaded(graph) {
-  const doc = graph.contentDocument, scroller = graph.parentNode;
-  // The current year is drawn whole, so its latest day is not always at the right end.
-  const right = Math.max(0, ...[...(doc?.querySelectorAll("rect[id]") ?? [])].map((cell) => +cell.getAttribute("x") + 10));
-  scroller.scrollLeft = right - scroller.clientWidth;
-  // The SVG carries the total and the years, so the page itself needs no data.
-  const data = doc?.getElementById("graph-metadata")?.dataset;
-  if (!data) return;
-  const h2 = document.querySelector("h2"), nav = document.querySelector("nav");
-  h2.textContent =
-    \`\${Number(data.total).toLocaleString("en-US")} contribution\${data.total === "1" ? "" : "s"} \${h2.dataset.period}\`;
-  const query = new URLSearchParams(location.search);
-  const selected = query.get("year");
-  const links = data.years.split(",").filter(Boolean).map((year) => {
+const nav = document.querySelector("nav"), query = new URLSearchParams(location.search);
+const selected = query.get("year");
+function showYears(years) {
+  const links = years.split(",").filter(Boolean).map((year) => {
     const link = document.createElement("a");
     query.delete("year");
     query.append("year", year);
@@ -283,6 +273,29 @@ function loaded(graph) {
   });
   nav.replaceChildren(nav.firstElementChild, ...links);
   nav.style.visibility = "visible";
+}
+// The graph's metadata carries the years, but keeping them across pages means clicking
+// another year does not hide the whole year list while the next graph loads.
+const yearsKey = "ghgrass:years:" + location.pathname;
+try {
+  const cached = sessionStorage.getItem(yearsKey);
+  if (cached !== null) showYears(cached);
+} catch {}
+function loaded(graph) {
+  const doc = graph.contentDocument, scroller = graph.parentNode;
+  // The current year is drawn whole, so its latest day is not always at the right end.
+  const right = Math.max(0, ...[...(doc?.querySelectorAll("rect[id]") ?? [])].map((cell) => +cell.getAttribute("x") + 10));
+  scroller.scrollLeft = right - scroller.clientWidth;
+  // The SVG carries the total and the years, so the page itself needs no data.
+  const data = doc?.getElementById("graph-metadata")?.dataset;
+  if (!data) return;
+  const h2 = document.querySelector("h2");
+  h2.textContent =
+    \`\${Number(data.total).toLocaleString("en-US")} contribution\${data.total === "1" ? "" : "s"} \${h2.dataset.period}\`;
+  showYears(data.years);
+  try {
+    sessionStorage.setItem(yearsKey, data.years);
+  } catch {}
 }
 const activity = document.getElementById("activity");
 async function showActivity(button) {
