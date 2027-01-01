@@ -81,7 +81,7 @@ describe("renderSvg", () => {
   });
 
   test("embeds one inline tooltip script in the theme's tooltip color", () => {
-    expect(svg.match(/<script>/g)).toHaveLength(1);
+    expect(svg.split("<script>").length - 1).toBe(1);
     expect(svg).toContain('<g id="tip" visibility="hidden"');
     expect(svg).toContain('fill="#25292e"');
     expect(renderSvg(year, "dark")).toContain('fill="#3d444d"');

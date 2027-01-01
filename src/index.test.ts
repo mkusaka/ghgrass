@@ -194,11 +194,22 @@ test.each([
   "/api/octocat.svg?theme=blue",
   "/api/octocat.svg?year=1969",
   "/api/octocat.svg?year=2099",
-])("rejects %s with an uncached 400", async (path) => {
-  const response = await app.request(path, {}, env, ctx as never);
+  "/api/-octocat/activity?month=2026-11",
+  "/api/octocat/activity",
+  "/api/octocat/activity?month=2026-12",
+  "/api/octocat/activity?month=2026-13",
+])("rejects %s with an uncached 400 before doing any work", async (path) => {
+  vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
+  const fetchMock = stubGitHub();
+  const limit = vi.fn(allow.limit);
+  const response = await app.request(path, {}, { ...env, RATE_LIMITER: { limit } }, ctx as never);
   expect(response.status).toBe(400);
+  expect(response.headers.get("Content-Type")).toMatch(/^text\/plain\b/i);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBeNull();
+  expect(await response.text()).toBe("Bad request");
+  expect(limit).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 test("returns 404 for missing users", async () => {
@@ -354,5 +365,4 @@ test("serves cacheable activity, limited apart from the graph", async () => {
   expect(graphqlCalls(fetchMock)).toHaveLength(1);
 
   expect((await get("/api/Octocat/activity?month=2026-11&x=1")).headers.get("Location")).toBe("/api/octocat/activity?month=2026-11");
-  for (const query of ["", "?month=2026-12", "?month=2026-13"]) expect((await get("/api/octocat/activity" + query)).status).toBe(400);
 });

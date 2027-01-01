@@ -1,6 +1,6 @@
-import { vValidator } from "@hono/valibot-validator";
-import { Hono } from "hono";
 import type { Context } from "hono";
+import { createFactory } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import * as v from "valibot";
 
 import { fetchActivity, renderActivity } from "./activity";
@@ -72,17 +72,14 @@ function failGitHub(c: Context<Env>, error: unknown) {
   return fail(c, error.status, "GitHub is unavailable");
 }
 
-const invalid = (result: { success: boolean }, c: Context<Env>) =>
-  result.success ? undefined : fail(c, 400, "Bad request");
+const factory = createFactory<Env>();
 
-const app = new Hono<Env>()
+const app = factory
+  .createApp()
   .get(
     "/api/:file",
-    vValidator("param", params, invalid),
-    vValidator("query", query, invalid),
-    async (c) => {
-      const { username, image } = c.req.valid("param").file;
-      const { theme, year } = c.req.valid("query");
+    factory.defineHandler({ param: params, query })(async (c, { param: { file }, query: { theme, year } }) => {
+      const { username, image } = file;
 
       // The edge cache is keyed by URL, so letter case and extra parameters are
       // redirected to one canonical URL instead of being cached separately.
@@ -134,15 +131,12 @@ const app = new Hono<Env>()
       } catch (error) {
         return failGitHub(c, error);
       }
-    },
+    }),
   )
   .get(
     "/api/:username/activity",
-    vValidator("param", activityParams, invalid),
-    vValidator("query", activityQuery, invalid),
-    async (c) => {
-      const { username } = c.req.valid("param");
-      const { month } = c.req.valid("query");
+    factory.defineHandler({ param: activityParams, query: activityQuery })(async (c, input) => {
+      const { param: { username }, query: { month } } = input;
       const url = new URL(c.req.url);
       const canonical = `/api/${username}/activity?month=${month}`;
       if (url.pathname + url.search !== canonical) return c.redirect(canonical, 301);
@@ -159,10 +153,12 @@ const app = new Hono<Env>()
       } catch (error) {
         return failGitHub(c, error);
       }
-    },
+    }),
   )
   .notFound((c) => fail(c, 404, "Not found"))
   .onError((error, c) => {
+    // Keep validation failures plain text and uncached instead of sending schema details.
+    if (error instanceof HTTPException && error.status === 400) return fail(c, 400, "Bad request");
     console.error(error);
     return fail(c, 500, "Internal error");
   });
