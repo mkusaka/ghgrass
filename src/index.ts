@@ -8,9 +8,9 @@ import type { CalendarEnv } from "./calendar";
 import { readCalendar } from "./calendar";
 import type { FetchCalendarOptions } from "./github";
 import { GitHubError, installationToken } from "./github";
-import { activityPath, apiPath, profilePath } from "./paths";
+import { activityPath, apiPath, homePath, profilePath } from "./paths";
 import { renderHtml, renderPng } from "./render";
-import { renderSite } from "./site";
+import { renderHome } from "./site";
 import { progressiveSvg } from "./streaming";
 
 type Purge = { purge(tag: string): Promise<boolean> };
@@ -89,16 +89,16 @@ const app = factory
     const theme = c.req.query("theme") === "dark" ? "dark" : "light";
     if (username === undefined) {
       const launch = c.req.query("launch") === "pwa";
-      return c.html(renderSite({ page: "/", theme, launch }), 200, { "Cache-Control": launch ? "no-store" : "no-cache" });
+      return c.html(renderHome({ theme, launch }), 200, { "Cache-Control": launch ? "no-store" : "no-cache" });
     }
     c.header("Cache-Control", "no-store");
     const trimmed = username.trim().replace(/^@/, "");
-    if (!login.test(trimmed)) return c.html(renderSite({ page: "/", theme, invalid: username.trim().slice(0, 40) }), 400);
+    if (!login.test(trimmed)) return c.html(renderHome({ theme, invalid: username.trim().slice(0, 40) }), 400);
     return c.redirect(profilePath(trimmed.toLowerCase(), theme), 303);
   })
   .get("/history", (c) => {
     const theme = c.req.query("theme") === "dark" ? "dark" : "light";
-    return c.html(renderSite({ page: "/history", theme }), 200, { "Cache-Control": "no-cache" });
+    return c.redirect(`${homePath(theme)}#viewed-users`, 301);
   })
   .get(
     "/u/:handle",

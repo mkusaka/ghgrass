@@ -13,8 +13,8 @@ export function apiPath(username: string, image: "svg" | "png", theme: Theme, ye
   return `/api/${username}.${image}${graphQuery(theme, year)}`;
 }
 
-export function sitePath(page: "/" | "/history", theme: Theme) {
-  return `${page}${graphQuery(theme)}`;
+export function homePath(theme: Theme) {
+  return `/${graphQuery(theme)}`;
 }
 
 export function activityPath(username: string, month: string) {

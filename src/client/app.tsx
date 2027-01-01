@@ -9,16 +9,16 @@ if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js"
 
 const standalone = matchMedia("(display-mode: standalone)").matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
-if (standalone && "launch" in document.body.dataset) {
-  void readHistory().then(({ users, pin }) => {
-    const pinned = users.find(({ username }) => username === pin);
-    if (pinned) location.replace(visitPath(pinned));
-  }).catch(console.warn);
-}
-
 const history = document.getElementById("history-app");
 if (history) {
-  const initial = readHistory().catch(() => null);
+  const launch = standalone && "launch" in document.body.dataset;
+  const initial = readHistory().then((state) => {
+    if (launch) {
+      const pinned = state.users.find(({ username }) => username === state.pin);
+      if (pinned) location.replace(visitPath(pinned));
+    }
+    return state;
+  }).catch(() => null);
   const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   render(<History initial={initial} theme={theme} canPin={standalone} />, history);
 }

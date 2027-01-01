@@ -9,6 +9,8 @@
 .search .primary { min-height: 42px; padding-inline: 14px; border-color: transparent; background: #1a7f37; color: #fff; font-size: 14px; }
 .search .primary:hover { background: #116329; }
 .open-form [role=alert] { margin: 8px 0 0; color: var(--danger); }
+.history-section { margin-top: 24px; }
+.history-section h2 { margin: 0 0 8px; font-size: 16px; }
 #history-app [role=status]:not(.visually-hidden, :empty) { margin: 0 0 12px; padding: 12px 14px; border: 1px dashed var(--box); border-radius: 6px; color: var(--text); }
 #users { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
 .card { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 4px; border: 1px solid var(--box); border-radius: 6px; }

@@ -82,7 +82,7 @@ function HistoryCards({ initial, theme, canPin }: HistoryOptions & { initial: Hi
     if (!target) return;
     focus.current = null;
     const summary = target.username && root.current?.querySelector<HTMLElement>(`[data-username="${target.username}"] summary`);
-    (summary || document.getElementById("site-title"))?.focus();
+    (summary || document.getElementById("viewed-users"))?.focus();
   }, [state]);
 
   async function change(username: string, action: "pin" | "remove") {

@@ -1,5 +1,5 @@
-const cacheName = "ghgrass-shell-v3";
-const pages = ["/", "/?theme=dark", "/history", "/history?theme=dark"];
+const cacheName = "ghgrass-shell-v4";
+const pages = ["/", "/?theme=dark"];
 const assets = ["/app.js", "/site.css", "/history.css", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {

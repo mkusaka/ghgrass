@@ -110,7 +110,7 @@ test("loads the detail UI and stylesheet without inline scripts or event handler
   expect(html).toContain('<link rel="stylesheet" href="/site.css"/>');
   expect(html).toContain('<link rel="stylesheet" href="/detail.css"/>');
   expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
-  expect(html).toContain('href="/history?theme=dark">Viewed users</a>');
+  expect(html).toContain('href="/?theme=dark">Open a graph</a>');
   expect(html).not.toMatch(/<script>|<style|\son\w+=/i);
 });
 
@@ -226,25 +226,27 @@ test("hides unexpected errors behind an uncached 500", async () => {
   expect(await response.text()).not.toContain("secret-token");
 });
 
-test.each(["/", "/?theme=dark", "/?launch=pwa"])("serves the search form at %s", async (path) => {
+test.each(["/", "/?theme=dark", "/?launch=pwa"])("serves search and viewed users together at %s", async (path) => {
   const response = await app.request(path, {}, env, ctx as never);
   expect(response.status).toBe(200);
   const html = await response.text();
-  expect(html).toContain('id="site-title">Open a graph</h1>');
+  expect(html).toContain('<h1>Open a graph</h1>');
   expect(html).toContain('<form class="open-form" action="/">');
+  expect(html).toContain('id="viewed-users"');
+  expect(html).toContain('id="history-app"');
+  expect(html).toContain(`data-theme="${path.includes("theme=dark") ? "dark" : "light"}"`);
   expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
   expect(html.includes("data-launch")).toBe(path === "/?launch=pwa");
-  expect(html).not.toContain('id="history-app"');
 });
 
-test("serves history without a search form and keeps the selected theme in its links", async () => {
-  const html = await (await app.request("/history?theme=dark", {}, env, ctx as never)).text();
-  expect(html).toContain('<html lang="en" data-theme="dark">');
-  expect(html).toContain('id="history-app"');
-  expect(html).toContain('href="/?theme=dark">Open a graph</a>');
-  expect(html).not.toContain("<form");
-  expect(html).not.toContain("data-launch");
-});
+test.each([["/history", "/#viewed-users"], ["/history?theme=dark", "/?theme=dark#viewed-users"]])(
+  "redirects the old history URL %s to the home page section",
+  async (path, location) => {
+    const response = await app.request(path, {}, env, ctx as never);
+    expect(response.status).toBe(301);
+    expect(response.headers.get("Location")).toBe(location);
+  },
+);
 
 test("opens the canonical graph page in the current theme from the username form", async () => {
   const response = await app.request("/?username=%20%40OctoCat%20&theme=dark", {}, env, ctx as never);

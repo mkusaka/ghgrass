@@ -20,7 +20,7 @@ that looks like the one on their GitHub profile, for embedding in READMEs.
 Opening the SVG directly shows per-day tooltips; images embedded in a README are static.
 `/u/@<username>` (same parameters) serves a phone-sized page that embeds the SVG and
 scrolls sideways to the latest week, like the graph on GitHub. Old `/api/<username>` links
-redirect to the new URL. The avatar menu switches themes, links to search and history, and
+redirect to the new URL. The avatar menu switches themes, returns to the home page, and
 copies the SVG and PNG URLs. The page shares the SVG's cache and never calls GitHub itself.
 The avatar menu also has
 **Reload**, which reloads the page using normal server caching, and **Hard reload graph**,
@@ -54,9 +54,9 @@ ends without `</svg>`; later requests are served from the cached calendar (see b
 
 ### Install and revisit users
 
-Open `/` to look up a GitHub username. Use **Viewed users** to revisit graphs at
-`/history`; on a graph page the link is in the avatar menu. Both pages follow the same
-light/dark theme as the graph when you navigate between them.
+Open `/` to look up a GitHub username or revisit a graph from **Viewed users** below the form.
+The avatar menu on a graph page brings you back to `/` in the same theme. Older `/history`
+links redirect to the viewed users section.
 
 Install ghgrass from your browser (on iOS, use **Add to Home Screen**). The card’s
 **⋯** menu always lets you remove a user. In the standalone app, it also lets you pin

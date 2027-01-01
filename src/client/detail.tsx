@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "hono/jsx/dom";
 
-import { apiPath, contributionHeading, profilePath, sitePath } from "../paths";
+import { apiPath, contributionHeading, homePath, profilePath } from "../paths";
 import type { Theme } from "../types";
 import type { InitialActivity } from "./activity";
 import { ActivityTimeline } from "./activity";
@@ -23,10 +23,10 @@ function CopyButton({ path, label }: { path: string; label: string }) {
   return <button type="button" onClick={copy}>{feedback || label}</button>;
 }
 
-function NavigationIcon({ kind }: { kind: "history" | "search" }) {
+function SearchIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      {kind === "history" ? <path d="M2 8a6 6 0 1 1 1.7 4.2M2 4.6V8h3.4M8 4.7v3.6l2 1" /> : <path d="M14 14l-3.5-3.5m1.4-3.6a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z" />}
+      <path d="M14 14l-3.5-3.5m1.4-3.6a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z" />
     </svg>
   );
 }
@@ -116,8 +116,7 @@ export function Detail({ username, theme, year, width, height, activity }: {
         <details class="menu disclosure profile-menu" ref={menu}>
           <summary aria-label="Menu" ref={summary}><Avatar username={username} size={32} /></summary>
           <div class="menu-panel">
-            <a href={sitePath("/history", theme)}><NavigationIcon kind="history" /> Viewed users</a>
-            <a href={sitePath("/", theme)}><NavigationIcon kind="search" /> Open a graph</a>
+            <a href={homePath(theme)}><SearchIcon /> Open a graph</a>
             <div class="menu-sep" />
             <button type="button" onClick={() => location.reload()}>Reload</button>
             <button type="button" onClick={hardReload} disabled={busy}>Hard reload graph</button>

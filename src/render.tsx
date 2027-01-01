@@ -1,5 +1,5 @@
 import { glyphs } from "./glyphs";
-import { apiPath, contributionHeading, profilePath, sitePath } from "./paths";
+import { apiPath, contributionHeading, homePath, profilePath } from "./paths";
 import { themes } from "./themes";
 import type { Day, Theme } from "./types";
 
@@ -283,7 +283,7 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
         <noscript>
           <header class="topbar">
             <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
-            <a class="button" href={sitePath("/history", theme)}>Viewed users</a>
+            <a class="button" href={homePath(theme)}>Open a graph</a>
           </header>
           <section class="graph"><div><object type="image/svg+xml" data={svgUrl} width={width} height={height}>{username}'s contribution graph</object></div></section>
         </noscript>
