@@ -48,6 +48,53 @@ test("adds up the weeks of a month that GitHub fails on", async () => {
   });
 });
 
+test("links commit counts and expands pull requests, issues and reviews by repository", async () => {
+  const hello = repository("octocat/hello");
+  const contribution = (field: "issue" | "pullRequest", title: string, url: string, state: string, occurredAt: string) => ({
+    occurredAt,
+    [field]: { title, url, state },
+  });
+  const byRepository = (nodes: object[], totalCount = nodes.length) => [
+    { repository: hello, contributions: { totalCount, nodes } },
+  ];
+  stubGitHub(31, {
+    totalPullRequestContributions: 2,
+    totalRepositoriesWithContributedPullRequests: 1,
+    pullRequestContributionsByRepository: byRepository([
+      contribution("pullRequest", "Fix bug", "https://github.com/octocat/hello/pull/1", "MERGED", "2026-12-08T00:00:00Z"),
+      contribution("pullRequest", "Add feature", "https://github.com/octocat/hello/pull/2", "OPEN", "2026-12-05T00:00:00Z"),
+    ]),
+    totalIssueContributions: 2,
+    totalRepositoriesWithContributedIssues: 1,
+    issueContributionsByRepository: byRepository([
+      contribution("issue", "Bug report", "https://github.com/octocat/hello/issues/3", "CLOSED", "2026-12-07T00:00:00Z"),
+      contribution("issue", "Feature request", "https://github.com/octocat/hello/issues/4", "OPEN", "2026-12-06T00:00:00Z"),
+    ]),
+    totalPullRequestReviewContributions: 1,
+    totalRepositoriesWithContributedPullRequestReviews: 1,
+    pullRequestReviewContributionsByRepository: byRepository([
+      contribution("pullRequest", "Reviewed PR", "https://github.com/octocat/hello/pull/5", "OPEN", "2026-12-04T00:00:00Z"),
+    ]),
+  });
+  const html = renderActivity(await fetchActivity("token", "octocat", "2026-12", now));
+  expect(html).toContain(
+    'href="https://github.com/octocat/hello/commits?author=octocat&amp;since=2026-12-01&amp;until=2027-01-01">2 commits</a>',
+  );
+  expect(html).toContain("Opened 2 pull requests in 1 repository");
+  expect(html).toContain("Opened 2 issues in 1 repository");
+  expect(html).toContain("Reviewed 1 pull request in 1 repository");
+  expect(html).toContain('<details class="repository">');
+  expect(html).toContain('<span class="name">octocat/hello</span>');
+  expect(html).toContain('class="state merged">1</span> merged');
+  expect(html).toContain('class="state open">1</span> open');
+  expect(html).toContain('href="https://github.com/octocat/hello/pull/1">Fix bug</a>');
+  expect(html).toContain('href="https://github.com/octocat/hello/pull/2">Add feature</a>');
+  expect(html).toContain('href="https://github.com/octocat/hello/issues/3">Bug report</a>');
+  expect(html).toContain('href="https://github.com/octocat/hello/issues/4">Feature request</a>');
+  expect(html).toContain('href="https://github.com/octocat/hello/pull/5">Reviewed PR</a>');
+  expect(html).toContain("1 pull request</small>");
+});
+
 test("has no button once there is no earlier activity", async () => {
   stubGitHub(31, { hasActivityInThePast: false });
   expect(renderActivity(await fetchActivity("token", "octocat", "2026-11", now))).not.toContain("<button");
