@@ -212,8 +212,10 @@ export function GraphTooltip({ theme }: { theme: Theme }) {
 export function svgHeader(layout: Layout, theme: Theme) {
   const { width, height } = layout;
   const colors = themes[theme];
+  // In <object>, a color-scheme mismatch makes browsers paint an opaque canvas even
+  // though the SVG is transparent. Match the document's theme without adding a backdrop.
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n` +
+    `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="color-scheme:${theme}">\n` +
     `<style>${FADE_CSS}</style>\n` +
     String(<GraphLabels layout={layout} theme={theme} />) +
     `\n<g stroke="${colors.border}" stroke-opacity="${colors.borderOpacity}" stroke-width="1" shape-rendering="geometricPrecision">` +

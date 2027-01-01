@@ -75,6 +75,13 @@ describe("renderSvg", () => {
     expect(svg).toContain('fill="#116329"');
   });
 
+  test("declares the color scheme for embedded SVGs without filling the background", () => {
+    expect(svg).toMatch(/^<svg[^>]* style="color-scheme:light">/);
+    const dark = renderSvg(year, "dark");
+    expect(dark).toMatch(/^<svg[^>]* style="color-scheme:dark">/);
+    expect(dark).not.toContain('fill="#0d1117"');
+  });
+
   test("is self-contained SVG 1.1", () => {
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" version="1.1"/);
     expect(svg).not.toMatch(/<script [^>]*src=|href=|@import|url\(|var\(/);
