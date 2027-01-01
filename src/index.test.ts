@@ -112,6 +112,30 @@ test("remembers the year list so it stays visible while the next graph loads", a
   expect(html).toContain("sessionStorage.setItem(yearsKey, data.years)");
 });
 
+test("centers the page, frames the graph on every screen and moves page actions into a menu", async () => {
+  const html = await (await app.request("/api/octocat?theme=dark", {}, env, ctx as never)).text();
+  expect(html).toContain("html{background:#0d1117}body{max-width:900px;margin:0 auto;padding:16px;background:#0d1117}");
+  expect(html).toContain("main{display:grid;");
+  expect(html).toContain("section{min-width:0;padding:12px 16px 16px;border:1px solid #3d444d;border-radius:6px}");
+  expect(html).toContain("@media(max-width:900px){main{display:flex;flex-direction:column;gap:12px}nav{flex-direction:row;overflow-x:auto}}");
+
+  const menu = html.match(/<details class="menu">[\s\S]*?<\/details>/)?.[0] ?? "";
+  expect(menu).not.toBe("");
+  expect(menu).toContain('<summary aria-label="Menu"><span class="avatar" aria-hidden="true">O</span></summary>');
+  expect(menu).toContain('<a href="/api/octocat">☀ Light</a>');
+  expect(menu).toContain('data-url="http://localhost/api/octocat.svg?theme=dark"');
+  expect(menu).toContain('data-url="http://localhost/api/octocat.png?theme=dark"');
+
+  const outsideMenu = html.replace(menu, "");
+  expect(outsideMenu).not.toContain("☀ Light");
+  expect(outsideMenu).not.toContain('data-url="http://localhost/api/octocat.svg?theme=dark"');
+  expect(outsideMenu).not.toContain('data-url="http://localhost/api/octocat.png?theme=dark"');
+
+  expect(html).toContain('const menu = document.querySelector("details.menu")');
+  expect(html).toContain("!menu.contains(event.target)");
+  expect(html).toContain('event.key === "Escape"');
+});
+
 test("returns the graph as PNG", async () => {
   stubGitHub();
   const response = await app.request("/api/octocat.png", {}, env, ctx as never);
