@@ -11,7 +11,7 @@ test.each([
   ["a hard reload", "/api/octocat.svg", "no-cache", 200, "fresh"],
   ["a rate limited hard reload", "/api/octocat.svg", "no-cache", 429, "cached"],
   ["a hard reload while GitHub fails", "/api/octocat.svg", "no-cache", 502, "cached"],
-  ["a hard reload of the page", "/api/octocat", "no-cache", 200, "cached"],
+  ["a hard reload of the page", "/u/@octocat", "no-cache", 200, "cached"],
 ])("%s", async (_name, path, cacheControl, status, expected) => {
   fetchApp.mockResolvedValue(new Response("fresh", { status }));
   const cached = { fetch: vi.fn(async (_request: Request) => new Response("cached")), purge: vi.fn() };

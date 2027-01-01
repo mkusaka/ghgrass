@@ -1,12 +1,15 @@
+import { hc } from "hono/client";
 import { Suspense, use, useLayoutEffect, useRef, useState } from "hono/jsx/dom";
 import type { RefObject } from "hono/jsx/dom";
 
 import type { Activity } from "../activity";
-import { activityPath } from "../paths";
+import type app from "../index";
 import { ActivityMonth, previousActivityMonth } from "./activity-month";
 
+const activity = hc<typeof app>(location.origin).api[":username"]["activity.json"];
+
 async function fetchMonth(username: string, month: string): Promise<Activity> {
-  const response = await fetch(activityPath(username, month));
+  const response = await activity.$get({ param: { username }, query: { month } });
   if (!response.ok) throw new Error(`Activity request failed: ${response.status}`);
   return response.json();
 }

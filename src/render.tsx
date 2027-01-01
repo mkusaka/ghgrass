@@ -1,5 +1,5 @@
 import { glyphs } from "./glyphs";
-import { apiPath, contributionHeading } from "./paths";
+import { apiPath, contributionHeading, profilePath, sitePath } from "./paths";
 import { themes } from "./themes";
 import type { Day, Theme } from "./types";
 
@@ -266,12 +266,14 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
         <link rel="icon" href={FAVICON} />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
+        <link rel="stylesheet" href="/site.css" />
         <link rel="stylesheet" href="/detail.css" />
         <meta name="theme-color" content={themes[theme].page} />
         <meta property="og:title" content={`${username}'s contributions`} />
         <meta property="og:description" content={`${username}'s GitHub contribution graph ${year ?? "for the last year"}`} />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="ghgrass" />
+        <meta property="og:url" content={origin + profilePath(username, theme, year)} />
         <meta property="og:image" content={origin + pngUrl} />
         <meta name="twitter:card" content="summary_large_image" />
         <script type="module" src="/app.js"></script>
@@ -279,9 +281,9 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
       <body>
         <div id="detail-app" data-username={username} data-theme={theme} data-year={year} data-width={width} data-height={height}></div>
         <noscript>
-          <header>
+          <header class="topbar">
             <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
-            <a class="history-link" href="/history">Viewed users</a>
+            <a class="button" href={sitePath("/history", theme)}>Viewed users</a>
           </header>
           <section class="graph"><div><object type="image/svg+xml" data={svgUrl} width={width} height={height}>{username}'s contribution graph</object></div></section>
         </noscript>

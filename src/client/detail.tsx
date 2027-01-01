@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "hono/jsx/dom";
 
-import { apiPath, contributionHeading } from "../paths";
+import { apiPath, contributionHeading, profilePath, sitePath } from "../paths";
 import type { Theme } from "../types";
 import type { InitialActivity } from "./activity";
 import { ActivityTimeline } from "./activity";
@@ -23,6 +23,14 @@ function CopyButton({ path, label }: { path: string; label: string }) {
   return <button type="button" onClick={copy}>{feedback || label}</button>;
 }
 
+function NavigationIcon({ kind }: { kind: "history" | "search" }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      {kind === "history" ? <path d="M2 8a6 6 0 1 1 1.7 4.2M2 4.6V8h3.4M8 4.7v3.6l2 1" /> : <path d="M14 14l-3.5-3.5m1.4-3.6a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z" />}
+    </svg>
+  );
+}
+
 function readYears(value: string | null | undefined) {
   return (value ?? "").split(",").filter((year) => /^\d{4}$/.test(year)).map(Number);
 }
@@ -42,7 +50,7 @@ export function Detail({ username, theme, year, width, height, activity }: {
   const blobUrl = useRef<string | undefined>(undefined);
   const svg = apiPath(username, "svg", theme, year);
   const png = apiPath(username, "png", theme, year);
-  const toggle = apiPath(username, undefined, theme === "dark" ? "light" : "dark", year);
+  const toggle = profilePath(username, theme === "dark" ? "light" : "dark", year);
   const yearsKey = `ghgrass:years:${location.pathname}`;
   const [source, setSource] = useState(svg);
   const [total, setTotal] = useState<number>();
@@ -103,12 +111,14 @@ export function Detail({ username, theme, year, width, height, activity }: {
 
   return (
     <div ref={root}>
-      <header>
+      <header class="topbar">
         <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
-        <a class="history-link" href="/history">Viewed users</a>
-        <details class="menu disclosure" ref={menu}>
-          <summary aria-label="Menu" ref={summary}><Avatar username={username} size={30} /></summary>
+        <details class="menu disclosure profile-menu" ref={menu}>
+          <summary aria-label="Menu" ref={summary}><Avatar username={username} size={32} /></summary>
           <div class="menu-panel">
+            <a href={sitePath("/history", theme)}><NavigationIcon kind="history" /> Viewed users</a>
+            <a href={sitePath("/", theme)}><NavigationIcon kind="search" /> Open a graph</a>
+            <div class="menu-sep" />
             <button type="button" onClick={() => location.reload()}>Reload</button>
             <button type="button" onClick={hardReload} disabled={busy}>Hard reload graph</button>
             <div class="menu-sep"></div>
@@ -121,7 +131,7 @@ export function Detail({ username, theme, year, width, height, activity }: {
       </header>
       <p id="reload-status" role="status">{status}</p>
       <h2>{total === undefined ? "" : contributionHeading(total, year)}</h2>
-      <main>
+      <main class="detail-main">
         <section class="graph">
           <div>
             <object ref={object} onLoad={graphLoaded} type="image/svg+xml" data={source} width={width} height={height}>
@@ -129,10 +139,10 @@ export function Detail({ username, theme, year, width, height, activity }: {
             </object>
           </div>
         </section>
-        <nav aria-label="Year">
-          <a href={apiPath(username, undefined, theme)} aria-current={year === undefined ? "page" : undefined}>Last year</a>
+        <nav class="year-nav" aria-label="Year">
+          <a href={profilePath(username, theme)} aria-current={year === undefined ? "page" : undefined}>Last year</a>
           {years.map((option) => (
-            <a key={option} href={apiPath(username, undefined, theme, option)} aria-current={option === year ? "page" : undefined}>{option}</a>
+            <a key={option} href={profilePath(username, theme, option)} aria-current={option === year ? "page" : undefined}>{option}</a>
           ))}
         </nav>
         <ActivityTimeline username={username} initial={activity} />

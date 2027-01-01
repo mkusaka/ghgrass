@@ -2,15 +2,25 @@ import { render } from "hono/jsx/dom";
 
 import { startActivity } from "./activity";
 import { Detail } from "./detail";
-import { History, startHistory } from "./history";
-import { recordVisit } from "./history-db";
+import { History } from "./history";
+import { readHistory, recordVisit, visitPath } from "./history-db";
 
 if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(console.warn);
 
+const standalone = matchMedia("(display-mode: standalone)").matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+if (standalone && "launch" in document.body.dataset) {
+  void readHistory().then(({ users, pin }) => {
+    const pinned = users.find(({ username }) => username === pin);
+    if (pinned) location.replace(visitPath(pinned));
+  }).catch(console.warn);
+}
+
 const history = document.getElementById("history-app");
 if (history) {
-  const initial = startHistory("launch" in history.dataset);
-  render(<History initial={initial} />, history);
+  const initial = readHistory().catch(() => null);
+  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  render(<History initial={initial} theme={theme} canPin={standalone} />, history);
 }
 
 const detail = document.getElementById("detail-app");

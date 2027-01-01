@@ -84,7 +84,7 @@ test("returns the graph as cacheable SVG", async () => {
 
 test("serves a cacheable HTML page that embeds the SVG URL without calling GitHub", async () => {
   const fetchMock = stubGitHub();
-  const response = await app.request("/api/octocat?theme=dark", {}, env, ctx as never);
+  const response = await app.request("/u/@octocat?theme=dark", {}, env, ctx as never);
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
   expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBe(
@@ -94,6 +94,7 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1"/>');
   expect(html).toContain("<title>octocat&#39;s contributions</title>");
   expect(html).toContain('<link rel="icon" href="data:image/svg+xml,');
+  expect(html).toContain('<meta property="og:url" content="http://localhost/u/@octocat?theme=dark"/>');
   expect(html).toContain('<meta property="og:image" content="http://localhost/api/octocat.png?theme=dark"/>');
   expect(html).toContain('<html lang="en" data-theme="dark">');
   expect(html).toContain('id="detail-app" data-username="octocat" data-theme="dark" data-width="717" data-height="122"');
@@ -104,11 +105,12 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
 });
 
 test("loads the detail UI and stylesheet without inline scripts or event handlers", async () => {
-  const html = await (await app.request("/api/octocat?theme=dark", {}, env, ctx as never)).text();
+  const html = await (await app.request("/u/@octocat?theme=dark", {}, env, ctx as never)).text();
   expect(html).toContain('<script type="module" src="/app.js"></script>');
+  expect(html).toContain('<link rel="stylesheet" href="/site.css"/>');
   expect(html).toContain('<link rel="stylesheet" href="/detail.css"/>');
   expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
-  expect(html).toContain('href="/history">Viewed users</a>');
+  expect(html).toContain('href="/history?theme=dark">Viewed users</a>');
   expect(html).not.toMatch(/<script>|<style|\son\w+=/i);
 });
 
@@ -148,8 +150,10 @@ test.each([
   ["/api/Octocat.svg", "/api/octocat.svg"],
   ["/api/octocat.svg?theme=light", "/api/octocat.svg"],
   ["/api/octocat.svg?theme=dark&utm=x", "/api/octocat.svg?theme=dark"],
-  ["/api/Octocat?theme=light", "/api/octocat"],
-  ["/api/octocat.html?theme=dark", "/api/octocat?theme=dark"],
+  ["/api/Octocat?theme=light", "/u/@octocat"],
+  ["/api/octocat.html?theme=dark", "/u/@octocat?theme=dark"],
+  ["/api/octocat?year=2025&theme=dark", "/u/@octocat?theme=dark&year=2025"],
+  ["/u/@OctoCat?year=2025&theme=dark&x=1", "/u/@octocat?theme=dark&year=2025"],
   ["/api/octocat.svg?year=2025&theme=dark", "/api/octocat.svg?theme=dark&year=2025"],
 ])("redirects %s to the canonical URL", async (path, location) => {
   const fetchMock = stubGitHub();
@@ -170,6 +174,9 @@ test.each([
   "/api/octocat.svg?theme=blue",
   "/api/octocat.svg?year=1969",
   "/api/octocat.svg?year=2099",
+  "/u/octocat",
+  "/u/@octo--cat",
+  "/u/@octocat?theme=blue",
   "/api/-octocat/activity.json?month=2026-11",
   "/api/octocat/activity.json",
   "/api/octocat/activity.json?month=2026-12",
@@ -219,19 +226,30 @@ test("hides unexpected errors behind an uncached 500", async () => {
   expect(await response.text()).not.toContain("secret-token");
 });
 
-test.each([["/", true], ["/history", false]])("serves the viewed users page at %s", async (path, launch) => {
+test.each(["/", "/?theme=dark", "/?launch=pwa"])("serves the search form at %s", async (path) => {
   const response = await app.request(path, {}, env, ctx as never);
   expect(response.status).toBe(200);
   const html = await response.text();
-  expect(html).toContain("<h1>Viewed users</h1>");
+  expect(html).toContain('id="site-title">Open a graph</h1>');
+  expect(html).toContain('<form class="open-form" action="/">');
   expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
-  expect(html.includes("data-launch")).toBe(launch);
+  expect(html.includes("data-launch")).toBe(path === "/?launch=pwa");
+  expect(html).not.toContain('id="history-app"');
 });
 
-test("opens the canonical graph page from the username form", async () => {
-  const response = await app.request("/?username=%20OctoCat%20", {}, env, ctx as never);
+test("serves history without a search form and keeps the selected theme in its links", async () => {
+  const html = await (await app.request("/history?theme=dark", {}, env, ctx as never)).text();
+  expect(html).toContain('<html lang="en" data-theme="dark">');
+  expect(html).toContain('id="history-app"');
+  expect(html).toContain('href="/?theme=dark">Open a graph</a>');
+  expect(html).not.toContain("<form");
+  expect(html).not.toContain("data-launch");
+});
+
+test("opens the canonical graph page in the current theme from the username form", async () => {
+  const response = await app.request("/?username=%20%40OctoCat%20&theme=dark", {}, env, ctx as never);
   expect(response.status).toBe(303);
-  expect(response.headers.get("Location")).toBe("/api/octocat");
+  expect(response.headers.get("Location")).toBe("/u/@octocat?theme=dark");
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
 
@@ -331,7 +349,7 @@ test("a hard reload replaces the calendar, then purges the images", async () => 
 });
 
 test("passes the selected year to the client and keeps it in image and preview URLs", async () => {
-  const html = await (await app.request("/api/octocat?theme=dark&year=2025", {}, env, ctx as never)).text();
+  const html = await (await app.request("/u/@octocat?theme=dark&year=2025", {}, env, ctx as never)).text();
   expect(html).toContain('data-year="2025"');
   expect(html).toContain('data="/api/octocat.svg?theme=dark&amp;year=2025"');
   expect(html).toContain('content="http://localhost/api/octocat.png?theme=dark&amp;year=2025"');

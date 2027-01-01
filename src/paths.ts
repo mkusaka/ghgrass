@@ -1,9 +1,20 @@
 import type { Theme } from "./types";
 
-/** The canonical URL path of a graph (or, without an image, its page). */
-export function apiPath(username: string, image: "svg" | "png" | undefined, theme: Theme, year?: number) {
-  const query = [theme === "dark" && "theme=dark", year !== undefined && `year=${year}`].filter(Boolean).join("&");
-  return `/api/${username}${image ? `.${image}` : ""}${query && `?${query}`}`;
+function graphQuery(theme: Theme, year?: number) {
+  const params = [theme === "dark" && "theme=dark", year !== undefined && `year=${year}`].filter(Boolean).join("&");
+  return params ? `?${params}` : "";
+}
+
+export function profilePath(username: string, theme: Theme, year?: number) {
+  return `/u/@${username}${graphQuery(theme, year)}`;
+}
+
+export function apiPath(username: string, image: "svg" | "png", theme: Theme, year?: number) {
+  return `/api/${username}.${image}${graphQuery(theme, year)}`;
+}
+
+export function sitePath(page: "/" | "/history", theme: Theme) {
+  return `${page}${graphQuery(theme)}`;
 }
 
 export function activityPath(username: string, month: string) {

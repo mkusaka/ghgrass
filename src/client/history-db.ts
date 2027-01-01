@@ -1,5 +1,15 @@
+import { profilePath } from "../paths";
+import type { Theme } from "../types";
+
 export type Visit = { username: string; path: string; viewedAt: number };
 export type HistorySnapshot = { users: Visit[]; pin: string | undefined };
+
+/** Old history entries may still point at /api/:username. */
+export function visitPath(visit: Visit, theme?: Theme) {
+  const query = new URLSearchParams(visit.path.split("?")[1]);
+  const year = query.get("year");
+  return profilePath(visit.username, theme ?? (query.get("theme") === "dark" ? "dark" : "light"), year && /^\d{4}$/.test(year) ? Number(year) : undefined);
+}
 
 const pinKey = "pinnedUser";
 let database: Promise<IDBDatabase> | undefined;

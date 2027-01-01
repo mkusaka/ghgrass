@@ -18,15 +18,15 @@ that looks like the one on their GitHub profile, for embedding in READMEs.
 | `year`    | e.g. `2025`     | the last year |
 
 Opening the SVG directly shows per-day tooltips; images embedded in a README are static.
-`/api/<username>` (same parameters) serves a page sized for phones that
-embeds the SVG under a "N contributions in the last year" heading and scrolls sideways
-to the latest week, like the graph on GitHub. A link at the top right switches the theme,
-the years with contributions are listed as on GitHub, and buttons copy the SVG and PNG URLs.
-It shares the SVG's cache and never calls GitHub itself. The profile menu has
+`/u/@<username>` (same parameters) serves a phone-sized page that embeds the SVG and
+scrolls sideways to the latest week, like the graph on GitHub. Old `/api/<username>` links
+redirect to the new URL. The avatar menu switches themes, links to search and history, and
+copies the SVG and PNG URLs. The page shares the SVG's cache and never calls GitHub itself.
+The avatar menu also has
 **Reload**, which reloads the page using normal server caching, and **Hard reload graph**,
 which asks GitHub for a fresh graph for the selected year without refreshing activity.
 Below the graph it loads the public activity of the latest month (of the selected year) from
-`/api/<username>/activity.json?month=YYYY-MM` and renders it with `hono/jsx/dom`.
+`/api/<username>/activity.json?month=YYYY-MM` via Hono RPC and renders it with `hono/jsx/dom`.
 The initial activity request runs independently of the graph; only the activity panel shows a
 loading state. "Show more activity" adds the month before.
 `/api/<username>.png` renders the page (heading and graph) as a PNG, used as its `og:image`
@@ -38,7 +38,7 @@ parameters or `year` before `theme` get a `301` redirect to the canonical URL.
 
 | Status    | Meaning                                       |
 | --------- | --------------------------------------------- |
-| 200       | SVG, PNG, or HTML without an extension        |
+| 200       | SVG, PNG, HTML, or activity JSON             |
 | 301       | Redirect to the canonical URL                 |
 | 400       | Invalid username or parameter                 |
 | 404       | GitHub user not found                         |
@@ -54,18 +54,19 @@ ends without `</svg>`; later requests are served from the cached calendar (see b
 
 ### Install and revisit users
 
-Open `/` and install ghgrass from your browser (on iOS, use **Add to Home Screen**).
-Use **Viewed users** on a graph page to go directly to `/history`, where you can open
-another GitHub username or revisit a recent graph. The card’s **⋯** menu lets you pin,
-unpin, or remove that user. At most one user is pinned; opening the app at `/` opens
-that user's last-viewed graph. Removing the pinned card also clears the pin.
+Open `/` to look up a GitHub username. Use **Viewed users** to revisit graphs at
+`/history`; on a graph page the link is in the avatar menu. Both pages follow the same
+light/dark theme as the graph when you navigate between them.
 
-History and the pin are stored only in this browser’s IndexedDB. After the service worker
-installs, the history list is available offline; graphs and activity still need a connection.
+Install ghgrass from your browser (on iOS, use **Add to Home Screen**). The card’s
+**⋯** menu always lets you remove a user. In the standalone app, it also lets you pin
+one user whose last-viewed graph opens on launch. Removing that card clears the pin.
+History and the pin live only in IndexedDB. The app shell and history work offline;
+graphs and activity need a connection.
 
 ### Example
 
-<a href="https://ghgrass.polyfill.workers.dev/api/mkusaka">
+<a href="https://ghgrass.polyfill.workers.dev/u/@mkusaka">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://ghgrass.polyfill.workers.dev/api/mkusaka.svg?theme=dark">
     <img alt="mkusaka's contribution graph" src="https://ghgrass.polyfill.workers.dev/api/mkusaka.svg">
@@ -76,7 +77,7 @@ installs, the history list is available offline; graphs and activity still need 
 the link opens the HTML page, where hovering or tapping a day shows its count:
 
 ```html
-<a href="https://ghgrass.polyfill.workers.dev/api/mkusaka">
+<a href="https://ghgrass.polyfill.workers.dev/u/@mkusaka">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://ghgrass.polyfill.workers.dev/api/mkusaka.svg?theme=dark">
     <img alt="mkusaka's contribution graph" src="https://ghgrass.polyfill.workers.dev/api/mkusaka.svg">
