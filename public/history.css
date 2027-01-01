@@ -2,7 +2,7 @@
 .open-form { max-width: 550px; margin: 16px 0; padding: 14px; border: 1px solid var(--box); border-radius: 6px; }
 .open-form label { display: block; margin-bottom: 6px; font-weight: 600; }
 .search { display: flex; flex-wrap: wrap; gap: 8px; }
-.search-field { display: flex; align-items: center; flex: 1 1 12rem; min-width: 0; overflow: hidden; border: 1px solid var(--box); border-radius: 6px; }
+.search-field { display: flex; align-items: center; flex: 1 1 10rem; min-width: 0; overflow: hidden; border: 1px solid var(--box); border-radius: 6px; }
 .search-field:focus-within { outline: 2px solid var(--link); outline-offset: 1px; }
 .search-field span { flex: none; align-self: stretch; display: grid; place-items: center; padding: 0 10px; border-right: 1px solid var(--box); background: var(--surface); color: var(--text); }
 .search-field input { width: 100%; min-height: 40px; min-width: 0; padding: 6px 10px; border: 0; outline: none; background: var(--page); color: var(--heading); font: 16px var(--font); }

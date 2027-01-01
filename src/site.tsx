@@ -1,3 +1,5 @@
+import { BrandMark } from "./header";
+import { Icon } from "./icons";
 import { homePath } from "./paths";
 import { themes } from "./themes";
 import type { Theme } from "./types";
@@ -26,10 +28,10 @@ export function renderHome({ theme, launch = false, invalid }: {
       <body data-launch={launch ? "" : undefined}>
         <header class="topbar">
           <a class="brand" href={homePath(theme)}>
-            <img src="/icon-192.png" alt="" width="24" height="24" /> ghgrass
+            <BrandMark /> ghgrass
           </a>
           <a class="button theme-toggle" href={homePath(otherTheme)} aria-label={`Switch to ${otherTheme} theme`}>
-            <span aria-hidden="true">{otherTheme === "dark" ? "☾" : "☀"}</span> {themeLabel}
+            <Icon name={otherTheme === "dark" ? "moon" : "sun"} /> {themeLabel}
           </a>
         </header>
         <main class="site-main">
@@ -43,7 +45,7 @@ export function renderHome({ theme, launch = false, invalid }: {
                 <span aria-hidden="true">@</span>
                 <input id="username" name="username" placeholder="octocat" value={invalid} required maxlength={40} autocapitalize="none" autocomplete="off" spellcheck={false} aria-invalid={invalid !== undefined ? "true" : undefined} aria-describedby={invalid !== undefined ? "username-error" : undefined} />
               </div>
-              <button class="button primary" type="submit">Open graph</button>
+              <button class="button primary" type="submit"><Icon name="search" /> Open graph</button>
             </div>
             {invalid !== undefined && <p id="username-error" role="alert">Enter a valid GitHub username.</p>}
           </form>

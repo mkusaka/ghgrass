@@ -24,11 +24,13 @@ button { font: inherit; }
 button:enabled, summary { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 49px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--box); }
-.brand { display: inline-flex; align-items: center; gap: 7px; color: var(--heading); font-weight: 600; text-decoration: none; }
-.brand img { border-radius: 5px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font: 600 20px/1.25 var(--font); text-decoration: none; }
+.brand-mark { display: block; flex: none; border-radius: 5px; }
+.profile-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-icon { flex: none; border-radius: 5px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 0 10px; border: 1px solid var(--box); border-radius: 6px; background: var(--surface); color: var(--heading); font: 600 12px/1.2 var(--font); text-decoration: none; white-space: nowrap; }
 .button:hover { background: var(--hover); }
-.theme-toggle span { font-size: 15px; line-height: 1; }
+.action-icon { display: block; flex: none; width: 16px; height: 16px; }
 .avatar { display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--tint); color: var(--green); font-weight: 600; }
 .avatar span, .avatar img { grid-area: 1/1; }
 .avatar img { object-fit: cover; opacity: 0; }
@@ -42,6 +44,6 @@ button:enabled, summary { cursor: pointer; }
 .menu-panel a:hover, .menu-panel button:enabled:hover { background: var(--hover); }
 .menu-panel button:disabled { color: var(--text); }
 .menu-panel a:focus-visible, .menu-panel button:focus-visible { outline-offset: -2px; }
-.menu-panel svg { width: 16px; height: 16px; flex: none; color: var(--text); }
+.menu-panel .action-icon { color: var(--text); }
 .menu-sep { height: 1px; margin: 4px 0; background: var(--box); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

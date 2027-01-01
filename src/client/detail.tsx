@@ -1,35 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "hono/jsx/dom";
 
+import { ProfileTitle } from "../header";
+import { Icon } from "../icons";
 import { apiPath, contributionHeading, homePath, profilePath } from "../paths";
 import type { Theme } from "../types";
 import type { InitialActivity } from "./activity";
 import { ActivityTimeline } from "./activity";
 import { Avatar, useDismissMenus } from "./components";
 
-function CopyButton({ path, label }: { path: string; label: string }) {
-  const [feedback, setFeedback] = useState("");
-  const timer = useRef<number | undefined>(undefined);
-  useLayoutEffect(() => () => clearTimeout(timer.current), []);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(location.origin + path);
-      setFeedback("Copied!");
-    } catch {
-      setFeedback("Copy failed");
-    }
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setFeedback(""), 1500);
-  }
-  return <button type="button" onClick={copy}>{feedback || label}</button>;
-}
-
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M14 14l-3.5-3.5m1.4-3.6a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z" />
-    </svg>
-  );
-}
+import { Toaster, useToast } from "./toast";
 
 type GraphState = { phase: "loading" | "error" } | { phase: "ready"; total: number };
 
@@ -51,6 +30,8 @@ export function Detail({ username, theme, year, width, height, activity }: {
   const object = useRef<HTMLObjectElement>(null);
   const graphHeading = useRef<HTMLHeadingElement>(null);
   const blobUrl = useRef<string | undefined>(undefined);
+  // A refresh is either fetching the SVG or waiting for its blob document to load.
+  const refresh = useRef<"fetching" | { url: string } | null>(null);
   const svg = apiPath(username, "svg", theme, year);
   const png = apiPath(username, "png", theme, year);
   const toggle = profilePath(username, theme === "dark" ? "light" : "dark", year);
@@ -62,7 +43,7 @@ export function Detail({ username, theme, year, width, height, activity }: {
     try { return readYears(sessionStorage.getItem(yearsKey)); } catch { return []; }
   });
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
+  const { toast, notify } = useToast();
   const heading = graph.phase === "ready" ? contributionHeading(graph.total, year)
     : graph.phase === "error" ? "Couldn’t load contribution graph." : "Loading contribution graph…";
   useDismissMenus(root);
@@ -77,12 +58,29 @@ export function Detail({ username, theme, year, width, height, activity }: {
     };
   }, []);
 
+  function finishRefresh(success: boolean) {
+    refresh.current = null;
+    setBusy(false);
+    if (success) notify("Graph refreshed.");
+    else notify("Couldn’t refresh graph. Try again.", "error");
+  }
+
+  function isRefreshedGraph() {
+    const pending = refresh.current;
+    return !!pending && pending !== "fetching" && object.current?.data === pending.url;
+  }
+
+  function graphFailed() {
+    setGraph({ phase: "error" });
+    if (isRefreshedGraph()) finishRefresh(false);
+  }
+
   function graphLoaded() {
     const doc = object.current?.contentDocument, scroller = object.current?.parentElement;
     const metadata = doc?.getElementById("graph-metadata");
     if (!doc || !scroller || !metadata) {
       // An incomplete stream can end without the final graph metadata.
-      setGraph({ phase: "error" });
+      graphFailed();
       return;
     }
     // The current year is drawn whole, so its latest day is not always at the right end.
@@ -93,21 +91,31 @@ export function Detail({ username, theme, year, width, height, activity }: {
     setGraph({ phase: "ready", total: Number(metadata.getAttribute("data-total")) });
     setYears(readYears(list));
     try { sessionStorage.setItem(yearsKey, list ?? ""); } catch {}
+    if (isRefreshedGraph()) finishRefresh(true);
   }
 
   function retryGraph() {
     graphHeading.current?.focus({ preventScroll: true });
-    setStatus("");
     setGraph({ phase: "loading" });
     setSource(svg);
     setAttempt((n) => n + 1);
   }
 
-  async function hardReload() {
+  async function copyUrl(path: string, format: "SVG" | "PNG") {
     if (menu.current) menu.current.open = false;
     summary.current?.focus();
+    try {
+      await navigator.clipboard.writeText(location.origin + path);
+      notify(`${format} URL copied.`);
+    } catch {
+      notify(`Couldn’t copy ${format} URL.`, "error");
+    }
+  }
+
+  async function refreshGraph() {
+    if (refresh.current) return;
+    refresh.current = "fetching";
     setBusy(true);
-    setStatus("Refreshing graph…");
     try {
       const response = await fetch(svg, { cache: "reload", headers: { "Cache-Control": "no-cache" } });
       if (!response.ok) throw new Error(`Graph request failed: ${response.status}`);
@@ -117,45 +125,43 @@ export function Detail({ username, theme, year, width, height, activity }: {
       const next = URL.createObjectURL(blob);
       if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
       blobUrl.current = next;
+      refresh.current = { url: next };
       setSource(next);
-      setStatus("Graph reloaded.");
     } catch {
-      setStatus("Couldn’t reload graph. Try again.");
-    } finally {
-      setBusy(false);
+      finishRefresh(false);
     }
   }
 
   return (
     <div ref={root}>
       <header class="topbar">
-        <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
-        <details class="menu disclosure profile-menu" ref={menu}>
-          <summary aria-label="Menu" ref={summary}><Avatar username={username} size={32} /></summary>
-          <div class="menu-panel">
-            <a href={homePath(theme)}><SearchIcon /> Open a graph</a>
-            <div class="menu-sep" />
-            <button type="button" onClick={() => location.reload()}>Reload</button>
-            <button type="button" onClick={hardReload} disabled={busy}>Hard reload graph</button>
-            <div class="menu-sep"></div>
-            <a href={toggle}>{theme === "dark" ? "☀ Light" : "☾ Dark"}</a>
-            <div class="menu-sep"></div>
-            <CopyButton path={svg} label="Copy SVG URL" />
-            <CopyButton path={png} label="Copy PNG URL" />
-          </div>
-        </details>
+        <ProfileTitle username={username} theme={theme} />
+        <div class="profile-actions">
+          <button class="button refresh-graph" type="button" onClick={refreshGraph} aria-label="Refresh graph" title="Refresh graph" aria-disabled={busy ? "true" : undefined} aria-busy={busy ? "true" : undefined}>
+            <Icon name="refresh" />
+          </button>
+          <details class="menu disclosure profile-menu" ref={menu}>
+            <summary aria-label="Menu" ref={summary}><Avatar username={username} size={32} /></summary>
+            <div class="menu-panel">
+              <a href={homePath(theme)}><Icon name="search" /> Open a graph</a>
+              <a href={toggle}><Icon name={theme === "dark" ? "sun" : "moon"} /> {theme === "dark" ? "Light" : "Dark"}</a>
+              <div class="menu-sep" />
+              <button type="button" onClick={() => void copyUrl(svg, "SVG")}><Icon name="copy" /> Copy SVG URL</button>
+              <button type="button" onClick={() => void copyUrl(png, "PNG")}><Icon name="copy" /> Copy PNG URL</button>
+            </div>
+          </details>
+        </div>
       </header>
-      <p id="reload-status" role="status">{status}</p>
       <div class="graph-heading">
         <h2 ref={graphHeading} id="graph-heading" tabindex={-1} aria-live="polite" data-loading={graph.phase === "loading" ? "" : undefined}>
           {graph.phase === "loading" && <span class="graph-spinner" aria-hidden="true" />}{heading}
         </h2>
-        {graph.phase === "error" && <button class="button" type="button" onClick={retryGraph} disabled={busy}>Retry graph</button>}
+        {graph.phase === "error" && <button class="button" type="button" onClick={retryGraph} disabled={busy}><Icon name="refresh" /> Retry graph</button>}
       </div>
       <main class="detail-main">
         <section class="graph" aria-labelledby="graph-heading" aria-busy={graph.phase === "loading" ? "true" : "false"}>
           <div>
-            <object key={attempt} ref={object} onLoad={graphLoaded} onError={() => setGraph({ phase: "error" })} type="image/svg+xml" data={source} width={width} height={height}>
+            <object key={attempt} ref={object} onLoad={graphLoaded} onError={graphFailed} type="image/svg+xml" data={source} width={width} height={height}>
               {username}'s contribution graph
             </object>
           </div>
@@ -168,6 +174,7 @@ export function Detail({ username, theme, year, width, height, activity }: {
         </nav>
         <ActivityTimeline username={username} initial={activity} />
       </main>
+      <Toaster toast={toast} />
     </div>
   );
 }

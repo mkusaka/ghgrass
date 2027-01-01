@@ -18,8 +18,19 @@ object { display: block; }
   .year-nav { flex-direction: row; overflow-x: auto; }
 }
 .profile-menu .avatar { outline: 1px solid var(--box); }
-#reload-status { margin: 0 0 8px; color: var(--text); font: 12px var(--font); }
-#reload-status:empty { margin: 0; }
+.profile-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.refresh-graph { width: 36px; padding: 0; color: var(--text); }
+.refresh-graph[aria-busy=true] { cursor: progress; }
+.refresh-graph[aria-busy=true] .action-icon { color: var(--link); }
+.toast-viewport { position: fixed; z-index: 20; inset-inline-end: 16px; bottom: max(16px, env(safe-area-inset-bottom)); width: min(320px, calc(100% - 32px)); pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--box); border-radius: 8px; background: var(--page); color: var(--heading); box-shadow: 0 8px 24px var(--shadow); font-weight: 600; }
+.toast[data-tone=success] .action-icon { color: var(--green); }
+.toast[data-tone=error] .action-icon { color: var(--danger); }
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-graph[aria-busy=true] .action-icon { animation: graph-spin .8s linear infinite; }
+  .toast { animation: toast-in .18s ease-out; }
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 /* The graph alone sizes the column. */
 #activity { width: 0; min-width: 100%; font: 14px/21px var(--font); color: var(--heading); }

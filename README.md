@@ -22,9 +22,8 @@ Opening the SVG directly shows per-day tooltips; images embedded in a README are
 scrolls sideways to the latest week, like the graph on GitHub. Old `/api/<username>` links
 redirect to the new URL. The avatar menu switches themes, returns to the home page, and
 copies the SVG and PNG URLs. The page shares the SVG's cache and never calls GitHub itself.
-The avatar menu also has
-**Reload**, which reloads the page using normal server caching, and **Hard reload graph**,
-which asks GitHub for a fresh graph for the selected year without refreshing activity.
+The refresh button next to the avatar asks GitHub for a fresh graph for the selected year
+without refreshing activity. The avatar menu confirms a copied URL with a toast.
 Below the graph it loads the public activity of the latest month (of the selected year) from
 `/api/<username>/activity.json?month=YYYY-MM` via Hono RPC and renders it with `hono/jsx/dom`.
 The initial activity request runs independently of the graph; only the activity panel shows a
@@ -109,7 +108,7 @@ the link opens the HTML page, where hovering or tapping a day shows its count:
   fetch in every data center. It lasts 10 minutes; if the range had to be split, it is then
   served for up to a day while being refreshed in the background. `X-Generated` on an image is
   the time its calendar was fetched.
-- An image request with `Cache-Control: no-cache` (including **Hard reload graph**) purges
+- An image request with `Cache-Control: no-cache` (including **Refresh graph**) purges
   that calendar, fetches it from GitHub again and purges its cached images. Workers Cache ignores that request header, so an
   uncached entrypoint runs in front of the cached ones. A hard reload counts twice towards the
   rate limit; beyond it, or when GitHub fails, the cached graph is served.

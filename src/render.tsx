@@ -1,4 +1,5 @@
 import { glyphs } from "./glyphs";
+import { ProfileTitle } from "./header";
 import { apiPath, contributionHeading, homePath, profilePath } from "./paths";
 import { themes } from "./themes";
 import type { Day, Theme } from "./types";
@@ -284,7 +285,7 @@ export function renderHtml(username: string, theme: Theme, origin: string, year?
         <div id="detail-app" data-username={username} data-theme={theme} data-year={year} data-width={width} data-height={height}></div>
         <noscript>
           <header class="topbar">
-            <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
+            <ProfileTitle username={username} theme={theme} />
             <a class="button" href={homePath(theme)}>Open a graph</a>
           </header>
           <section class="graph"><div><object type="image/svg+xml" data={svgUrl} width={width} height={height}>{username}'s contribution graph</object></div></section>

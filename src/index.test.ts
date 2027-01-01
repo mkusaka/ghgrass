@@ -100,6 +100,7 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   expect(html).toContain('id="detail-app" data-username="octocat" data-theme="dark" data-width="717" data-height="122"');
   expect(html).toContain('<noscript>');
   expect(html).toContain('data="/api/octocat.svg?theme=dark" width="717" height="122"');
+  expect(html).toContain('<a class="brand-icon" href="/?theme=dark" aria-label="ghgrass home"><img class="brand-mark"');
   expect(html).toContain('<h1><a href="https://github.com/octocat">octocat</a></h1>');
   expect(fetchMock).not.toHaveBeenCalled();
 });
