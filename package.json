@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "build:client": "esbuild src/client/app.tsx --bundle --format=esm --jsx=automatic --jsx-import-source=hono/jsx/dom --target=es2022 --minify --outfile=public/app.js",
     "deploy": "wrangler deploy",
     "typecheck": "tsrs --fast",
     "test": "vitest run"
@@ -14,6 +15,7 @@
     "valibot": "^1.6.0"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "tsrs": "7.1.1",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"

@@ -3,12 +3,14 @@ import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import * as v from "valibot";
 
-import { fetchActivity, renderActivity } from "./activity";
+import { fetchActivity } from "./activity";
 import type { CalendarEnv } from "./calendar";
 import { readCalendar } from "./calendar";
 import type { FetchCalendarOptions } from "./github";
 import { GitHubError, installationToken } from "./github";
-import { apiPath, renderHtml, renderPng } from "./render";
+import { renderHistory } from "./history";
+import { activityPath, apiPath } from "./paths";
+import { renderHtml, renderPng } from "./render";
 import { progressiveSvg } from "./streaming";
 
 type Purge = { purge(tag: string): Promise<boolean> };
@@ -24,6 +26,9 @@ const CACHE_HEADERS = {
   "Cache-Control": "public, max-age=0",
   "Cloudflare-CDN-Cache-Control": "public, max-age=600, stale-while-revalidate=3600",
 };
+
+// GitHub logins: alphanumerics and single hyphens, no leading/trailing hyphen, max 39.
+const login = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 
 const params = v.object({
   file: v.pipe(
@@ -55,7 +60,7 @@ function fail(c: Context<Env>, status: 400 | 404 | 429 | 500 | 502 | 503, messag
 }
 
 const activityParams = v.object({
-  username: v.pipe(v.string(), v.regex(/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i), v.toLowerCase()),
+  username: v.pipe(v.string(), v.regex(login), v.toLowerCase()),
 });
 const activityQuery = v.object({
   month: v.pipe(
@@ -76,6 +81,15 @@ const factory = createFactory<Env>();
 
 const app = factory
   .createApp()
+  .get("/", (c) => {
+    const username = c.req.query("username");
+    c.header("Cache-Control", "no-store");
+    if (username === undefined) return c.html(renderHistory(true));
+    const trimmed = username.trim();
+    if (!login.test(trimmed)) return c.html(renderHistory(false, trimmed.slice(0, 39), true), 400);
+    return c.redirect(apiPath(trimmed.toLowerCase(), undefined, "light"), 303);
+  })
+  .get("/history", (c) => c.html(renderHistory(false), 200, { "Cache-Control": "no-cache" }))
   .get(
     "/api/:file",
     factory.defineHandler({ param: params, query })(async (c, { param: { file }, query: { theme, year } }) => {
@@ -134,11 +148,11 @@ const app = factory
     }),
   )
   .get(
-    "/api/:username/activity",
+    "/api/:username/activity.json",
     factory.defineHandler({ param: activityParams, query: activityQuery })(async (c, input) => {
       const { param: { username }, query: { month } } = input;
       const url = new URL(c.req.url);
-      const canonical = `/api/${username}/activity?month=${month}`;
+      const canonical = activityPath(username, month);
       if (url.pathname + url.search !== canonical) return c.redirect(canonical, 301);
       // Limited apart from the graph, so that paging through months never blocks it.
       if (!(await c.env.RATE_LIMITER.limit({ key: `${username}/activity` })).success) {
@@ -149,7 +163,7 @@ const app = factory
           clientId: c.env.GITHUB_APP_CLIENT_ID,
           privateKey: c.env.GITHUB_APP_PRIVATE_KEY,
         });
-        return c.html(renderActivity(await fetchActivity(token, username, month)), 200, CACHE_HEADERS);
+        return c.json(await fetchActivity(token, username, month), 200, CACHE_HEADERS);
       } catch (error) {
         return failGitHub(c, error);
       }

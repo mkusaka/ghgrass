@@ -1,6 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { fetchActivity, renderActivity } from "./activity";
+import { fetchActivity } from "./activity";
+import type { Activity } from "./activity";
+import { ActivityMonth, previousActivityMonth } from "./client/activity-month";
+
+const renderMonth = (activity: Activity) => String(ActivityMonth({ activity }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,11 +32,12 @@ function stubGitHub(maxDays: number, extra: object = {}) {
 
 test("fetches the current month up to today and links to the month before", async () => {
   const ranges = stubGitHub(31);
-  const html = renderActivity(await fetchActivity("token", "octocat", "2026-12", now));
+  const activity = await fetchActivity("token", "octocat", "2026-12", now);
+  const html = renderMonth(activity);
   expect(ranges).toEqual(["2026-12-01 2026-12-30"]);
   expect(html).toContain("Created 2 commits in 1 repository<");
   expect(html).toContain("Dec 1 – Dec 30");
-  expect(html).toContain('data-month="2026-11"');
+  expect(previousActivityMonth(activity)).toBe("2026-11");
 });
 
 test("adds up the weeks of a month that GitHub fails on", async () => {
@@ -76,7 +81,7 @@ test("links commit counts and expands pull requests, issues and reviews by repos
       contribution("pullRequest", "Reviewed PR", "https://github.com/octocat/hello/pull/5", "OPEN", "2026-12-04T00:00:00Z"),
     ]),
   });
-  const html = renderActivity(await fetchActivity("token", "octocat", "2026-12", now));
+  const html = renderMonth(await fetchActivity("token", "octocat", "2026-12", now));
   expect(html).toContain(
     'href="https://github.com/octocat/hello/commits?author=octocat&amp;since=2026-12-01&amp;until=2027-01-01">2 commits</a>',
   );
@@ -95,9 +100,9 @@ test("links commit counts and expands pull requests, issues and reviews by repos
   expect(html).toContain("1 pull request</small>");
 });
 
-test("has no button once there is no earlier activity", async () => {
+test("has no previous month once there is no earlier activity", async () => {
   stubGitHub(31, { hasActivityInThePast: false });
-  expect(renderActivity(await fetchActivity("token", "octocat", "2026-11", now))).not.toContain("<button");
+  expect(previousActivityMonth(await fetchActivity("token", "octocat", "2026-11", now))).toBeUndefined();
 });
 
 test("escapes titles and leaves out private repositories", async () => {
@@ -107,7 +112,7 @@ test("escapes titles and leaves out private repositories", async () => {
     popularPullRequestContribution: { occurredAt: "2026-12-08T00:00:00Z", pullRequest: { ...pullRequest, repository: repo } },
   });
   stubGitHub(31, popular(repository("a/b")));
-  const html = renderActivity(await fetchActivity("token", "octocat", "2026-12", now));
+  const html = renderMonth(await fetchActivity("token", "octocat", "2026-12", now));
   expect(html).toContain("&lt;img onerror=x&gt;");
   expect(html).not.toContain("<img");
 
@@ -116,5 +121,7 @@ test("escapes titles and leaves out private repositories", async () => {
     commitContributionsByRepository: [{ repository: secret, contributions: { totalCount: 2 } }],
     repositoryContributions: { totalCount: 1, nodes: [{ occurredAt: "2026-12-08T00:00:00Z", repository: secret }] },
   });
-  expect(renderActivity(await fetchActivity("token", "octocat", "2026-12", now))).not.toContain("secret");
+  const activity = await fetchActivity("token", "octocat", "2026-12", now);
+  expect(JSON.stringify(activity)).not.toContain("secret");
+  expect(renderMonth(activity)).not.toContain("secret");
 });

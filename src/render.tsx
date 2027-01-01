@@ -1,4 +1,5 @@
 import { glyphs } from "./glyphs";
+import { apiPath, contributionHeading } from "./paths";
 import { themes } from "./themes";
 import type { Day, Theme } from "./types";
 
@@ -118,16 +119,6 @@ export function lastYearTotal(days: Day[]) {
   const last = days.at(-1)?.date ?? "";
   const yearAgo = `${Number(last.slice(0, 4)) - 1}${last.slice(4)}`;
   return days.reduce((sum, day) => (day.date >= yearAgo ? sum + day.count : sum), 0);
-}
-
-const period = (year?: number) => (year === undefined ? "in the last year" : `in ${year}`);
-const heading = (total: number, year?: number) =>
-  `${total.toLocaleString("en-US")} contribution${total === 1 ? "" : "s"} ${period(year)}`;
-
-/** The canonical URL path of a graph (or, without `image`, its page). */
-export function apiPath(username: string, image: "svg" | "png" | undefined, theme: Theme, year?: number) {
-  const query = [theme === "dark" && "theme=dark", year !== undefined && `year=${year}`].filter(Boolean).join("&");
-  return `/api/${username}${image ? `.${image}` : ""}${query && `?${query}`}`;
 }
 
 type CellProps = { x: number; y: number; theme: Theme; level: number; day?: Day };
@@ -258,98 +249,6 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
     .join("")}</svg>`,
 )}`;
 
-const HTML_SCRIPT = `
-const nav = document.querySelector("nav"), query = new URLSearchParams(location.search);
-const selected = query.get("year");
-function showYears(years) {
-  const links = years.split(",").filter(Boolean).map((year) => {
-    const link = document.createElement("a");
-    query.delete("year");
-    query.append("year", year);
-    link.href = "?" + query;
-    link.textContent = year;
-    if (year === selected) link.setAttribute("aria-current", "page");
-    return link;
-  });
-  nav.replaceChildren(nav.firstElementChild, ...links);
-  nav.style.visibility = "visible";
-}
-// The graph's metadata carries the years, but keeping them across pages means clicking
-// another year does not hide the whole year list while the next graph loads.
-const yearsKey = "ghgrass:years:" + location.pathname;
-try {
-  const cached = sessionStorage.getItem(yearsKey);
-  if (cached !== null) showYears(cached);
-} catch {}
-function loaded(graph) {
-  const doc = graph.contentDocument, scroller = graph.parentNode;
-  // The current year is drawn whole, so its latest day is not always at the right end.
-  const right = Math.max(0, ...[...(doc?.querySelectorAll("rect[id]") ?? [])].map((cell) => +cell.getAttribute("x") + 10));
-  scroller.scrollLeft = right - scroller.clientWidth;
-  // The SVG carries the total and the years, so the page itself needs no data.
-  const data = doc?.getElementById("graph-metadata")?.dataset;
-  if (!data) return;
-  const h2 = document.querySelector("h2");
-  h2.textContent =
-    \`\${Number(data.total).toLocaleString("en-US")} contribution\${data.total === "1" ? "" : "s"} \${h2.dataset.period}\`;
-  showYears(data.years);
-  try {
-    sessionStorage.setItem(yearsKey, data.years);
-  } catch {}
-}
-const activity = document.getElementById("activity");
-async function showActivity(button) {
-  const before = button.previousElementSibling, focused = document.activeElement === button;
-  button.disabled = true;
-  button.textContent = "Loading activity…";
-  try {
-    const response = await fetch(location.pathname + "/activity?month=" + button.dataset.month);
-    if (!response.ok) throw new Error(response.status);
-    button.outerHTML = await response.text();
-    if (focused) before.nextElementSibling.focus({ preventScroll: true });
-  } catch {
-    button.disabled = false;
-    button.textContent = "Couldn't load activity. Try again";
-  }
-}
-activity.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
-  if (button) showActivity(button);
-});
-{
-  // The latest month (UTC) of the selected year.
-  const button = activity.querySelector("button"), now = new Date().toISOString().slice(0, 7);
-  const year = new URLSearchParams(location.search).get("year");
-  button.dataset.month = year && year < now.slice(0, 4) ? year + "-12" : now;
-  showActivity(button);
-}
-for (const button of document.querySelectorAll("button[data-url]")) {
-  const label = button.textContent;
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(button.dataset.url);
-      button.textContent = "Copied!";
-    } catch {
-      button.textContent = "Copy failed";
-    }
-    setTimeout(() => (button.textContent = label), 1500);
-  });
-}
-const menu = document.querySelector("details.menu");
-document.addEventListener("click", (event) => {
-  if (menu.open && !menu.contains(event.target)) menu.open = false;
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && menu.open) {
-    menu.open = false;
-    menu.querySelector("summary").focus();
-  }
-});
-// Taps inside the graph stay in its document; hide its tooltip on taps outside it.
-document.addEventListener("pointerdown", () =>
-  document.querySelector("object").contentDocument?.getElementById("tip")?.setAttribute("visibility", "hidden"));
-`;
-
 /**
  * A phone-sized page that scrolls sideways to the latest week, as on GitHub. It embeds
  * the SVG URL rather than the SVG, so the page needs no data and shares the SVG's cache.
@@ -357,73 +256,36 @@ document.addEventListener("pointerdown", () =>
 export function renderHtml(username: string, theme: Theme, origin: string, year?: number) {
   const svgUrl = apiPath(username, "svg", theme, year);
   const pngUrl = apiPath(username, "png", theme, year);
-  // A plain link to the other theme's canonical page, so each theme stays cacheable.
-  const toggle =
-    theme === "dark"
-      ? [apiPath(username, undefined, "light", year), "☀ Light"]
-      : [apiPath(username, undefined, "dark", year), "☾ Dark"];
-  const colors = themes[theme];
-  // Reserves the graph's space while it loads; only the year affects the size.
   const { width, height } = createLayout(Date.UTC(year ?? 1970, 0, 1), year);
-  const css = `html{background:${colors.page}}body{max-width:900px;margin:0 auto;padding:16px;background:${colors.page}}header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}h1{margin:0;font:600 20px/24px ${FONT}}h2{margin:0 0 8px;min-height:24px;font:400 16px/24px ${FONT};color:${colors.heading}}a,button{font:12px ${FONT};color:${colors.text};text-decoration:none;white-space:nowrap}h1 a{font:inherit;color:${colors.heading};white-space:normal;overflow-wrap:anywhere}h1 a:hover{text-decoration:underline}main{display:grid;grid-template:auto 1fr/minmax(0,max-content) minmax(88px,1fr);gap:24px}section{min-width:0;padding:12px 16px 16px;border:1px solid ${colors.box};border-radius:6px}section>div{overflow-x:auto}object{display:block}nav{display:flex;flex-direction:column;grid-area:1/2/3}nav a{padding:8px 16px;border-radius:6px}nav a[aria-current]{background:${colors.accent};color:#fff}.menu{position:relative}.menu>summary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:32px;height:32px;border:1px solid ${colors.box};border-radius:50%;cursor:pointer;list-style:none}.menu>summary::-webkit-details-marker{display:none}.menu>summary:focus-visible{outline:2px solid ${colors.accent};outline-offset:2px}.avatar{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%;background:${colors.accent};color:#fff;font:600 14px ${FONT}}.avatar img{width:100%;height:100%;object-fit:cover}.menu-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:10;min-width:220px;padding:8px 0;border:1px solid ${colors.box};border-radius:12px;background:${colors.page};box-shadow:0 8px 24px #8c959f40}.menu-panel a,.menu-panel button{display:flex;align-items:center;box-sizing:border-box;gap:8px;width:100%;padding:8px 16px;border:0;border-radius:0;background:none;color:${colors.heading};font:14px ${FONT};text-align:left;cursor:pointer;white-space:nowrap}.menu-panel a:hover,.menu-panel button:hover{background:${colors.box}33}.menu-panel a:focus-visible,.menu-panel button:focus-visible{outline:2px solid ${colors.accent};outline-offset:-2px}.menu-sep{height:1px;margin:8px 0;background:${colors.box}}@media(max-width:900px){main{display:flex;flex-direction:column;gap:12px}nav{flex-direction:row;overflow-x:auto}}` +
-    // No width of its own, so that the graph alone sizes the column.
-    `#activity{width:0;min-width:100%;font:14px/21px ${FONT};color:${colors.heading}}#activity h2{margin:12px 0 8px}#activity a{font:inherit;color:${colors.link};white-space:normal;overflow-wrap:anywhere}#activity a:hover{text-decoration:underline}#activity a.muted{font-size:12px;color:${colors.text}}#activity small{font-size:12px;color:${colors.text}}article{outline:none}article h3{display:flex;align-items:center;gap:4px;margin:0;padding:8px 0;font:600 12px/18px ${FONT}}article h3 small{font-weight:400}article h3:after{content:"";flex:1;margin-left:12px;border-top:1px solid ${colors.box}}article details,article p{margin:0 0 0 8px;padding:8px 0 16px 20px;border-left:2px solid ${colors.box}}summary{font-size:16px;line-height:24px;cursor:pointer;overflow-wrap:anywhere}article details details{margin:0;padding:0;border-left:0}article details details>summary{display:flex;align-items:center;gap:12px;font-size:14px;line-height:21px}article details details>summary .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}article details details>summary small{flex:none}article .states{flex:none;font-size:12px;color:${colors.text}}#activity .state{display:inline-block;min-width:16px;padding:0 5px;border-radius:999px;color:#fff;font-size:12px;font-weight:600;line-height:18px;text-align:center}#activity .state.open{background:${colors.open}}#activity .state.merged{background:${colors.merged}}#activity .state.closed{background:${colors.closed}}#activity .icon{width:16px;height:16px;flex:none;fill:currentColor}#activity .icon.open{color:${colors.open}}#activity .icon.merged{color:${colors.merged}}#activity .icon.closed{color:${colors.closed}}#activity .icon.muted{color:${colors.text}}article .contribution{display:flex;align-items:flex-start;gap:6px;min-width:0}article ul{margin:0;padding:0;list-style:none}article li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:4px}article li>small{flex:none}article i{flex:none;width:112px}article u{display:block;height:8px;border-radius:4px;background:${colors.levels[3]}}article b{display:inline-block;width:10px;height:10px;border-radius:50%}` +
-    `#activity>button{appearance:none;box-sizing:border-box;width:100%;min-height:38px;margin:24px 0 16px;padding:8px 12px;border:1px solid ${colors.box};border-radius:6px;background:transparent;color:${colors.link};font:600 12px/18px ${FONT};white-space:normal;cursor:pointer}` +
-    `#activity>button:enabled:hover{background:${colors.box}33}#activity>button:focus-visible{outline:2px solid ${colors.link};outline-offset:-3px}#activity>button:disabled{color:${colors.text};cursor:default}`;
   return `<!doctype html>${(
-    <html lang="en">
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <title>{username}'s contributions</title>
-      <link rel="icon" href={FAVICON} />
-      <meta property="og:title" content={`${username}'s contributions`} />
-      <meta property="og:description" content={`${username}'s GitHub contribution graph ${year ?? "for the last year"}`} />
-      <meta property="og:type" content="website" />
-      <meta property="og:site_name" content="ghgrass" />
-      <meta property="og:image" content={origin + pngUrl} />
-      <meta name="twitter:card" content="summary_large_image" />
-      <style dangerouslySetInnerHTML={{ __html: css }} />
-      <header>
-        <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
-        <details class="menu">
-          <summary aria-label="Menu">
-            <span class="avatar" aria-hidden="true">
-              <span>{username[0]!.toUpperCase()}</span>
-              <img
-                src={`https://github.com/${username}.png?size=64`}
-                alt=""
-                width={30}
-                height={30}
-                referrerpolicy="no-referrer"
-                hidden
-                onload="this.previousElementSibling.hidden = true; this.hidden = false"
-              />
-            </span>
-          </summary>
-          <div class="menu-panel">
-            <a href={toggle[0]}>{toggle[1]}</a>
-            <div class="menu-sep"></div>
-            <button type="button" data-url={origin + svgUrl}>Copy SVG URL</button>
-            <button type="button" data-url={origin + pngUrl}>Copy PNG URL</button>
-          </div>
-        </details>
-      </header>
-      <h2 data-period={period(year)}></h2>
-      <main>
-        <section>
-          <div>
-            <object type="image/svg+xml" data={svgUrl} width={width} height={height} onload="loaded(this)">{username}'s contribution graph</object>
-          </div>
-        </section>
-        <nav aria-label="Year" style="visibility:hidden">
-          <a href={apiPath(username, undefined, theme)} aria-current={year === undefined ? "page" : undefined}>Last year</a>
-        </nav>
-        <div id="activity">
-          <h2>Contribution activity</h2>
-          <button type="button" disabled>Loading activity…</button>
-        </div>
-      </main>
-      <script dangerouslySetInnerHTML={{ __html: HTML_SCRIPT }} />
+    <html lang="en" data-theme={theme}>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{username}'s contributions</title>
+        <link rel="icon" href={FAVICON} />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="/icon-192.png" />
+        <link rel="stylesheet" href="/detail.css" />
+        <meta name="theme-color" content={themes[theme].page} />
+        <meta property="og:title" content={`${username}'s contributions`} />
+        <meta property="og:description" content={`${username}'s GitHub contribution graph ${year ?? "for the last year"}`} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="ghgrass" />
+        <meta property="og:image" content={origin + pngUrl} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <script type="module" src="/app.js"></script>
+      </head>
+      <body>
+        <div id="detail-app" data-username={username} data-theme={theme} data-year={year} data-width={width} data-height={height}></div>
+        <noscript>
+          <header>
+            <h1><a href={`https://github.com/${username}`}>{username}</a></h1>
+            <a class="history-link" href="/history">Viewed users</a>
+          </header>
+          <section class="graph"><div><object type="image/svg+xml" data={svgUrl} width={width} height={height}>{username}'s contribution graph</object></div></section>
+        </noscript>
+      </body>
     </html>
   )}`;
 }
@@ -513,7 +375,7 @@ export async function renderPng(days: Day[], theme: Theme, start: number, year?:
       pen += glyph.advance;
     }
   };
-  text({ x: left, y: PNG_PADDING + HEADING_BASELINE, text: heading(total, year) }, 16, 0);
+  text({ x: left, y: PNG_PADDING + HEADING_BASELINE, text: contributionHeading(total, year) }, 16, 0);
   for (const label of graph.texts) text({ ...label, x: left + label.x, y: top + label.y }, 12, 1);
 
   // One row of a cell, inside its rounded corners, per y.

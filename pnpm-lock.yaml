@@ -195,6 +195,9 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0
     devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       tsrs:
         specifier: 7.1.1
         version: 7.1.1

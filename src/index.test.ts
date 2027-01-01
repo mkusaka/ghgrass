@@ -95,46 +95,21 @@ test("serves a cacheable HTML page that embeds the SVG URL without calling GitHu
   expect(html).toContain("<title>octocat&#39;s contributions</title>");
   expect(html).toContain('<link rel="icon" href="data:image/svg+xml,');
   expect(html).toContain('<meta property="og:image" content="http://localhost/api/octocat.png?theme=dark"/>');
-  expect(html).toContain("background:#0d1117");
-  // The size of the SVG, so that the layout does not shift when it loads.
+  expect(html).toContain('<html lang="en" data-theme="dark">');
+  expect(html).toContain('id="detail-app" data-username="octocat" data-theme="dark" data-width="717" data-height="122"');
+  expect(html).toContain('<noscript>');
   expect(html).toContain('data="/api/octocat.svg?theme=dark" width="717" height="122"');
-  expect(html).toContain("color:#f0f6fc");
   expect(html).toContain('<h1><a href="https://github.com/octocat">octocat</a></h1>');
-  expect(html).toContain("in the last year");
-  expect(html).toContain('<nav aria-label="Year" style="visibility:hidden">');
-  expect(html).toContain('<a href="/api/octocat">☀ Light</a>');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test("remembers the year list so it stays visible while the next graph loads", async () => {
-  const html = await (await app.request("/api/octocat", {}, env, ctx as never)).text();
-  expect(html).toContain('sessionStorage.getItem(yearsKey)');
-  expect(html).toContain("sessionStorage.setItem(yearsKey, data.years)");
-});
-
-test("centers the page, frames the graph on every screen and moves page actions into a menu", async () => {
+test("loads the detail UI and stylesheet without inline scripts or event handlers", async () => {
   const html = await (await app.request("/api/octocat?theme=dark", {}, env, ctx as never)).text();
-  expect(html).toContain("html{background:#0d1117}body{max-width:900px;margin:0 auto;padding:16px;background:#0d1117}");
-  expect(html).toContain("main{display:grid;");
-  expect(html).toContain("section{min-width:0;padding:12px 16px 16px;border:1px solid #3d444d;border-radius:6px}");
-  expect(html).toContain("@media(max-width:900px){main{display:flex;flex-direction:column;gap:12px}nav{flex-direction:row;overflow-x:auto}}");
-
-  const menu = html.match(/<details class="menu">[\s\S]*?<\/details>/)?.[0] ?? "";
-  expect(menu).not.toBe("");
-  expect(menu).toContain('<summary aria-label="Menu"><span class="avatar" aria-hidden="true"><span>O</span>');
-  expect(menu).toContain('<img src="https://github.com/octocat.png?size=64" alt="" width="30" height="30" referrerpolicy="no-referrer" hidden');
-  expect(menu).toContain('<a href="/api/octocat">☀ Light</a>');
-  expect(menu).toContain('data-url="http://localhost/api/octocat.svg?theme=dark"');
-  expect(menu).toContain('data-url="http://localhost/api/octocat.png?theme=dark"');
-
-  const outsideMenu = html.replace(menu, "");
-  expect(outsideMenu).not.toContain("☀ Light");
-  expect(outsideMenu).not.toContain('data-url="http://localhost/api/octocat.svg?theme=dark"');
-  expect(outsideMenu).not.toContain('data-url="http://localhost/api/octocat.png?theme=dark"');
-
-  expect(html).toContain('const menu = document.querySelector("details.menu")');
-  expect(html).toContain("!menu.contains(event.target)");
-  expect(html).toContain('event.key === "Escape"');
+  expect(html).toContain('<script type="module" src="/app.js"></script>');
+  expect(html).toContain('<link rel="stylesheet" href="/detail.css"/>');
+  expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
+  expect(html).toContain('href="/history">Viewed users</a>');
+  expect(html).not.toMatch(/<script>|<style|\son\w+=/i);
 });
 
 test("returns the graph as PNG", async () => {
@@ -195,10 +170,10 @@ test.each([
   "/api/octocat.svg?theme=blue",
   "/api/octocat.svg?year=1969",
   "/api/octocat.svg?year=2099",
-  "/api/-octocat/activity?month=2026-11",
-  "/api/octocat/activity",
-  "/api/octocat/activity?month=2026-12",
-  "/api/octocat/activity?month=2026-13",
+  "/api/-octocat/activity.json?month=2026-11",
+  "/api/octocat/activity.json",
+  "/api/octocat/activity.json?month=2026-12",
+  "/api/octocat/activity.json?month=2026-13",
 ])("rejects %s with an uncached 400 before doing any work", async (path) => {
   vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   const fetchMock = stubGitHub();
@@ -244,8 +219,32 @@ test("hides unexpected errors behind an uncached 500", async () => {
   expect(await response.text()).not.toContain("secret-token");
 });
 
+test.each([["/", true], ["/history", false]])("serves the viewed users page at %s", async (path, launch) => {
+  const response = await app.request(path, {}, env, ctx as never);
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("<h1>Viewed users</h1>");
+  expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
+  expect(html.includes("data-launch")).toBe(launch);
+});
+
+test("opens the canonical graph page from the username form", async () => {
+  const response = await app.request("/?username=%20OctoCat%20", {}, env, ctx as never);
+  expect(response.status).toBe(303);
+  expect(response.headers.get("Location")).toBe("/api/octocat");
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+});
+
+test("does not start the pinned launch when username validation fails", async () => {
+  const response = await app.request("/?username=octo--cat", {}, env, ctx as never);
+  expect(response.status).toBe(400);
+  const html = await response.text();
+  expect(html).toContain("Enter a valid GitHub username.");
+  expect(html).not.toContain("data-launch");
+});
+
 test("returns an uncached 404 for other paths", async () => {
-  const response = await app.request("/", {}, env, ctx as never);
+  const response = await app.request("/missing", {}, env, ctx as never);
   expect(response.status).toBe(404);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
@@ -331,12 +330,11 @@ test("a hard reload replaces the calendar, then purges the images", async () => 
   expect(purge).toHaveBeenCalledOnce();
 });
 
-test("the page keeps the year in its links and offers both image URLs", async () => {
+test("passes the selected year to the client and keeps it in image and preview URLs", async () => {
   const html = await (await app.request("/api/octocat?theme=dark&year=2025", {}, env, ctx as never)).text();
-  expect(html).toContain('data-period="in 2025"');
-  expect(html).toContain('<a href="/api/octocat?year=2025">');
-  expect(html).toContain('data-url="http://localhost/api/octocat.svg?theme=dark&amp;year=2025"');
-  expect(html).toContain('data-url="http://localhost/api/octocat.png?theme=dark&amp;year=2025"');
+  expect(html).toContain('data-year="2025"');
+  expect(html).toContain('data="/api/octocat.svg?theme=dark&amp;year=2025"');
+  expect(html).toContain('content="http://localhost/api/octocat.png?theme=dark&amp;year=2025"');
 });
 
 test("cuts off a stream that fails midway and purges its calendar", async () => {
@@ -354,16 +352,19 @@ test("cuts off a stream that fails midway and purges its calendar", async () => 
   expect(env.CALENDARS.purge).toHaveBeenCalledExactlyOnceWith("octocat/last-year");
 });
 
-test("serves cacheable activity, limited apart from the graph", async () => {
+test("serves cacheable activity JSON, limited apart from the graph", async () => {
   vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00Z"), toFake: ["Date"] });
   const fetchMock = stubGitHub();
   const limit = vi.fn(allow.limit);
   const get = (path: string) => app.request(path, {}, { ...env, RATE_LIMITER: { limit } }, ctx as never);
-  const response = await get("/api/octocat/activity?month=2026-11");
+  const response = await get("/api/octocat/activity.json?month=2026-11");
   expect(response.status).toBe(200);
+  expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
+  expect(await response.json()).toMatchObject({ login: "octocat", start: Date.UTC(2026, 10, 1), end: Date.UTC(2026, 10, 15) });
   expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toContain("max-age=600");
   expect(limit).toHaveBeenCalledWith({ key: "octocat/activity" });
   expect(graphqlCalls(fetchMock)).toHaveLength(1);
 
-  expect((await get("/api/Octocat/activity?month=2026-11&x=1")).headers.get("Location")).toBe("/api/octocat/activity?month=2026-11");
+  expect((await get("/api/Octocat/activity.json?month=2026-11&x=1")).headers.get("Location")).toBe("/api/octocat/activity.json?month=2026-11");
+  expect((await get("/api/octocat/activity?month=2026-11")).status).toBe(404);
 });

@@ -22,9 +22,13 @@ Opening the SVG directly shows per-day tooltips; images embedded in a README are
 embeds the SVG under a "N contributions in the last year" heading and scrolls sideways
 to the latest week, like the graph on GitHub. A link at the top right switches the theme,
 the years with contributions are listed as on GitHub, and buttons copy the SVG and PNG URLs.
-It shares the SVG's cache and never calls GitHub itself.
+It shares the SVG's cache and never calls GitHub itself. The profile menu has
+**Reload**, which reloads the page using normal server caching, and **Hard reload graph**,
+which asks GitHub for a fresh graph for the selected year without refreshing activity.
 Below the graph it loads the public activity of the latest month (of the selected year) from
-`/api/<username>/activity?month=YYYY-MM`, an HTML fragment, and "Show more activity" adds the month before.
+`/api/<username>/activity.json?month=YYYY-MM` and renders it with `hono/jsx/dom`.
+The initial activity request runs independently of the graph; only the activity panel shows a
+loading state. "Show more activity" adds the month before.
 `/api/<username>.png` renders the page (heading and graph) as a PNG, used as its `og:image`
 for link previews (Slack, X, ...), which can't show SVG. `scripts/glyphs.py` regenerates
 its prerendered text glyphs in `src/glyphs.ts`.
@@ -47,6 +51,17 @@ When GitHub fails on the whole year and the graph has to be fetched in pieces, t
 is streamed: cells appear as their chunks arrive, and a trailing `<style>` corrects their
 levels once the year is complete. Such a response is `no-store` and, if a later fetch fails,
 ends without `</svg>`; later requests are served from the cached calendar (see below). Viewers that buffer (`<img>`, READMEs through Camo) show it only when complete. The PNG cannot be drawn incrementally, so it is sent once whole.
+
+### Install and revisit users
+
+Open `/` and install ghgrass from your browser (on iOS, use **Add to Home Screen**).
+Use **Viewed users** on a graph page to go directly to `/history`, where you can open
+another GitHub username or revisit a recent graph. The card’s **⋯** menu lets you pin,
+unpin, or remove that user. At most one user is pinned; opening the app at `/` opens
+that user's last-viewed graph. Removing the pinned card also clears the pin.
+
+History and the pin are stored only in this browser’s IndexedDB. After the service worker
+installs, the history list is available offline; graphs and activity still need a connection.
 
 ### Example
 
@@ -93,8 +108,8 @@ the link opens the HTML page, where hovering or tapping a day shows its count:
   fetch in every data center. It lasts 10 minutes; if the range had to be split, it is then
   served for up to a day while being refreshed in the background. `X-Generated` on an image is
   the time its calendar was fetched.
-- A hard reload (`Cache-Control: no-cache`) of the page or an image purges that calendar, fetches
-  it from GitHub again and purges its cached images. Workers Cache ignores that request header, so an
+- An image request with `Cache-Control: no-cache` (including **Hard reload graph**) purges
+  that calendar, fetches it from GitHub again and purges its cached images. Workers Cache ignores that request header, so an
   uncached entrypoint runs in front of the cached ones. A hard reload counts twice towards the
   rate limit; beyond it, or when GitHub fails, the cached graph is served.
 - Activity is fetched a month at a time, or by weeks (failing weeks by days) and added up when GitHub
@@ -140,6 +155,9 @@ pnpm dev
 pnpm test
 pnpm typecheck
 ```
+
+Wrangler builds the browser TSX in `src/client/` into `public/app.js` for dev and deploy.
+Run `pnpm build:client` to build only that bundle.
 
 ## Deploy
 
