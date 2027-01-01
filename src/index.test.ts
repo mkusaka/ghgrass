@@ -121,7 +121,8 @@ test("centers the page, frames the graph on every screen and moves page actions 
 
   const menu = html.match(/<details class="menu">[\s\S]*?<\/details>/)?.[0] ?? "";
   expect(menu).not.toBe("");
-  expect(menu).toContain('<summary aria-label="Menu"><span class="avatar" aria-hidden="true">O</span></summary>');
+  expect(menu).toContain('<summary aria-label="Menu"><span class="avatar" aria-hidden="true"><span>O</span>');
+  expect(menu).toContain('<img src="https://github.com/octocat.png?size=64" alt="" width="30" height="30" referrerpolicy="no-referrer" hidden');
   expect(menu).toContain('<a href="/api/octocat">☀ Light</a>');
   expect(menu).toContain('data-url="http://localhost/api/octocat.svg?theme=dark"');
   expect(menu).toContain('data-url="http://localhost/api/octocat.png?theme=dark"');
